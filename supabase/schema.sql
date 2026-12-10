@@ -31,6 +31,9 @@ drop policy if exists "reports: own rows" on public.reports;
 create policy "reports: own rows" on public.reports
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+-- Signed-in users reach the tables through the Data API (rows still filtered by the policies above)
+grant select, insert, update, delete on public.profiles, public.reports to authenticated;
+
 -- Private buckets; files live under "<user id>/…"
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values
