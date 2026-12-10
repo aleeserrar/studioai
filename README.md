@@ -1,6 +1,6 @@
 # StudioAI
 
-Live: https://studioai-indol.vercel.app
+Runs locally for now (no public deployment): `npm run dev -- -p 3457`, then open http://localhost:3457. `.env.local` holds the Supabase project's two public values.
 
 StudioAI is the web platform built from the Alee desktop assistant. Before first use, every new user goes through three steps at `/welcome`: add their own Anthropic API key (required), choose an avatar, and personalise the assistant. Each user then has:
 
@@ -33,23 +33,18 @@ To try the interface without an Anthropic key, start it with `NEXT_PUBLIC_ALEE_M
 1. Create a project at supabase.com.
 2. In **SQL Editor**, paste and run `supabase/schema.sql`. It creates the tables, the per-user security rules, the private `avatars` and `designs` buckets, and the account-deletion function.
 3. In **Authentication → URL Configuration**, set:
-   - Site URL: your Vercel address (for example `https://alee.vercel.app`);
-   - Redirect URLs: add `https://alee.vercel.app/login` and `http://localhost:3000/login`.
+   - Site URL: `http://localhost:3457` (or the public address once the site is deployed);
+   - Redirect URLs: `http://localhost:3457/**` (add the public address later).
 4. In **Authentication → Email Templates → Magic Link**, add the code to the message so users can sign in on another device:
    `Ton code : {{ .Token }}`
 5. Optional: for real traffic, set up your own SMTP in **Authentication → SMTP**. Supabase's built-in sender is limited to a few e-mails per hour.
 
-## Deploy on Vercel
+## Deploying later
 
-This repository is connected to the Vercel project: every push to `main` deploys the site.
-
-
-1. Push this folder to a GitHub repository.
-2. In Vercel, choose **Add New → Project**, then import the repository.
-3. Add these environment variables (from Supabase **Project Settings → API**; both values are public):
-   - `NEXT_PUBLIC_SUPABASE_URL`
-   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-4. Deploy. Do **not** set `NEXT_PUBLIC_ALEE_MOCK`.
+The site is not deployed at the moment (the Vercel project was deleted). To put it online again on any host that runs
+Next.js: set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` (never `NEXT_PUBLIC_ALEE_MOCK`), add the
+public address to `ORIGINS` in `supabase/functions/claude/index.ts` (and redeploy that function), and add it to the
+Supabase Site URL and Redirect URLs.
 
 ## Costs and privacy
 

@@ -9,7 +9,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const ANTHROPIC = 'https://api.anthropic.com'
 const MODELS = new Set(['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'])
-const ORIGINS = ['https://studioai-indol.vercel.app', 'http://localhost:3456', 'http://localhost:3457']
+const ORIGINS = ['http://localhost:3457', 'http://localhost:3456']
 const MAX_BODY = 12 * 1024 * 1024 // two images of up to 5 MB, plus text
 
 const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? (JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}') as Record<string, string>).default
