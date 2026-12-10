@@ -60,7 +60,8 @@ export function Assistant() {
   const input = useRef<HTMLInputElement>(null)
   const abort = useRef<AbortController | null>(null)
   const historyBox = useRef<HTMLElement>(null)
-  const [height, setHeight] = useState(480)
+  const [height, setHeight] = useState(240)
+  const bubble = useRef<HTMLElement>(null)
   const [mobile, setMobile] = useState(false)
   // voice: dictate a question, hear the answer
   const [listening, setListening] = useState(false)
@@ -125,14 +126,22 @@ export function Assistant() {
   useEffect(() => {
     const fit = () => {
       setMobile(window.innerWidth < 640)
-      setHeight(Math.max(200, Math.min(340, window.innerHeight - 220, window.innerWidth < 640 ? 220 : 9999)))
       const el = historyBox.current
       if (el) el.scrollTop = el.scrollHeight
     }
     fit()
     window.addEventListener('resize', fit)
-    return () => window.removeEventListener('resize', fit)
-  }, [])
+    // the avatar stands about as tall as the dialog box: 200–260 px (20–40 % smaller than before)
+    const box = bubble.current
+    const ro = box
+      ? new ResizeObserver(() => setHeight(Math.round(Math.max(200, Math.min(260, box.offsetHeight * 1.05)))))
+      : null
+    if (box) ro!.observe(box)
+    return () => {
+      window.removeEventListener('resize', fit)
+      ro?.disconnect()
+    }
+  }, [ready, user])
 
   useEffect(() => {
     const el = historyBox.current
@@ -386,8 +395,9 @@ export function Assistant() {
       <div className="flex shrink-0 flex-col-reverse items-center justify-end gap-4 sm:flex-row sm:items-end sm:justify-center sm:gap-2">
       {/* bubble */}
       <section
+        ref={bubble}
         dir={rtl ? 'rtl' : 'auto'}
-        className="relative w-full max-w-xl self-center rounded-3xl border border-edge bg-white/80 p-5 shadow-[0_10px_40px_-12px_rgba(42,29,20,0.25)] sm:mb-[8%] sm:self-auto"
+        className="relative w-full max-w-xl self-center rounded-3xl border border-edge bg-white/80 p-5 shadow-[0_10px_40px_-12px_rgba(42,29,20,0.25)] sm:mb-3 sm:self-auto"
       >
         <span
           aria-hidden
@@ -508,7 +518,7 @@ export function Assistant() {
           src={avatarUrl}
           style={profile.avatar}
           state={state}
-          height={mobile && lines.length ? 140 : height}
+          height={mobile ? (lines.length ? 130 : 180) : height}
           alt={profile.assistantName}
           onPointerEnter={() => setHover(true)}
           onPointerLeave={() => setHover(false)}
