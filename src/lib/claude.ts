@@ -1,4 +1,4 @@
-// Calls to Claude straight from the browser with the user's own API key (it never reaches our servers).
+// Calls to Claude straight from the browser with the user's own API key (the calls never go through our servers).
 import Anthropic from '@anthropic-ai/sdk'
 import type { Lang } from './i18n'
 

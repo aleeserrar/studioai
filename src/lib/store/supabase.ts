@@ -91,6 +91,18 @@ export function supabaseStore(url: string, anonKey: string): Store {
       urlCache.clear()
     },
 
+    accountKey: {
+      async get() {
+        const { data, error } = await sb.rpc('get_my_api_key')
+        if (error) throw error
+        return (data as string | null) || null
+      },
+      async save(key) {
+        const { error } = await sb.rpc('save_my_api_key', { api_key: key || '' })
+        if (error) throw error
+      },
+    },
+
     async getProfile() {
       const id = await uid()
       const { data } = await sb.from('profiles').select('*').eq('id', id).maybeSingle<ProfileRow>()

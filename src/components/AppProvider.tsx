@@ -17,7 +17,11 @@ type Ctx = {
   /** the avatar to show: picture or video clip, plus the optional talking clip */
   avatar: AvatarMedia
   key: string
-  setKey: (k: string) => void
+  setKey: (k: string) => Promise<void>
+  /** the key is also kept in the account (encrypted), so it follows the user to every device */
+  keySynced: boolean
+  canSyncKey: boolean
+  setKeySynced: (on: boolean, k?: string) => Promise<void>
   saveProfile: (p: Partial<Profile>) => Promise<void>
   refreshAvatar: (path: string | null, talkPath?: string | null) => Promise<void>
 }
@@ -38,6 +42,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE)
   const [avatar, setAvatar] = useState<AvatarMedia>(DEFAULT_AVATAR)
   const [key, setKeyState] = useState('')
+  const [keySynced, setSynced] = useState(false)
   const router = useRouter()
   const path = usePathname()
 
@@ -61,7 +66,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         } catch {
           setProfile(DEFAULT_PROFILE)
         }
+        // a key kept in the account comes down to this device
+        if (store.accountKey) {
+          try {
+            const k = await store.accountKey.get()
+            setSynced(!!k)
+            if (k) {
+              apiKey.set(k)
+              apiKey.markFromAccount(true)
+              setKeyState(k)
+            }
+          } catch {
+            setSynced(false)
+          }
+        }
       } else {
+        // signed out: don't leave a key that came from the account on this device
+        if (apiKey.fromAccount()) {
+          apiKey.clear()
+          setKeyState('')
+        }
+        setSynced(false)
         setProfile(DEFAULT_PROFILE)
         setAvatar(DEFAULT_AVATAR)
       }
@@ -93,10 +118,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     avatarUrl: avatar.url,
     avatar,
     key,
-    setKey: (k) => {
+    setKey: async (k) => {
+      k = k.trim()
       if (k) apiKey.set(k)
       else apiKey.clear()
-      setKeyState(k.trim())
+      setKeyState(k)
+      if (keySynced && store.accountKey) {
+        await store.accountKey.save(k || null)
+        if (k) apiKey.markFromAccount(true)
+        else setSynced(false)
+      }
+    },
+    keySynced,
+    canSyncKey: !!store.accountKey && !!user,
+    setKeySynced: async (on, k = key) => {
+      if (!store.accountKey) return
+      await store.accountKey.save(on ? k : null)
+      apiKey.markFromAccount(on)
+      setSynced(on)
     },
     saveProfile: async (p) => setProfile(await store.saveProfile(p)),
     refreshAvatar: async (p, t) => setAvatar(await media(p, t)),

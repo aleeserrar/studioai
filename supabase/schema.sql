@@ -59,8 +59,41 @@ create policy "alee files: own folder delete" on storage.objects for delete
 
 -- "Delete my account": removes the signed-in user (profiles and reports follow by cascade; files are removed by the app first).
 create or replace function public.delete_my_account() returns void
-language sql security definer set search_path = '' as $$
+language plpgsql security definer set search_path = '' as $$
+begin
+  delete from vault.secrets where name = 'studioai_key_' || auth.uid();
   delete from auth.users where id = auth.uid();
-$$;
+end $$;
 revoke all on function public.delete_my_account() from public, anon;
 grant execute on function public.delete_my_account() to authenticated;
+
+-- Optional: the user's Anthropic API key kept with their account, encrypted at rest in Supabase Vault, so it follows
+-- them to every device. Only these two functions touch it, and each one only reaches the signed-in user's own key.
+create or replace function public.save_my_api_key(api_key text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  me uuid := auth.uid();
+  sid uuid;
+begin
+  if me is null then raise exception 'not signed in'; end if;
+  select id into sid from vault.secrets where name = 'studioai_key_' || me;
+  if coalesce(api_key, '') = '' then
+    delete from vault.secrets where id = sid;
+  elsif length(api_key) > 300 or api_key !~ '^sk-ant-[A-Za-z0-9_-]{20,}$' then
+    raise exception 'invalid key';
+  elsif sid is null then
+    perform vault.create_secret(api_key, 'studioai_key_' || me, 'StudioAI: Anthropic API key of one user');
+  else
+    perform vault.update_secret(sid, api_key);
+  end if;
+end $$;
+
+create or replace function public.get_my_api_key() returns text
+language sql stable security definer set search_path = '' as $$
+  select decrypted_secret from vault.decrypted_secrets where name = 'studioai_key_' || auth.uid();
+$$;
+
+revoke all on function public.save_my_api_key(text) from public, anon;
+revoke all on function public.get_my_api_key() from public, anon;
+grant execute on function public.save_my_api_key(text) to authenticated;
+grant execute on function public.get_my_api_key() to authenticated;

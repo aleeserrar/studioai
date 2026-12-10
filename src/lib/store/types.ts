@@ -63,6 +63,12 @@ export interface Store {
   getReport(id: string): Promise<StoredReport | null>
   deleteReport(id: string): Promise<void>
 
+  /**
+   * Optional (accounts only): the API key kept with the account, encrypted in Supabase Vault, to find it on every
+   * device. null when the user has not chosen to keep it there.
+   */
+  accountKey?: { get(): Promise<string | null>; save(key: string | null): Promise<void> }
+
   /** Deletes every report, the avatar, the profile and (Supabase) the account itself. */
   deleteEverything(): Promise<void>
 }

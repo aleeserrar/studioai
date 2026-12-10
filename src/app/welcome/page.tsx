@@ -11,7 +11,7 @@ import { LANGS, t as strings, type Lang } from '@/lib/i18n'
 
 const STEPS = [
   { title: 'Ton avatar', hint: 'Un avatar prêt, ta photo ou tes vidéos, détourées automatiquement.' },
-  { title: 'Ta clé API', hint: 'Elle permet à l’assistant de répondre. Elle reste sur cet appareil.' },
+  { title: 'Ta clé API', hint: 'Elle permet à l’assistant de répondre. Sur cet appareil, ou dans ton compte si tu veux.' },
   { title: 'Personnalisation', hint: 'Le nom, la phrase d’accueil et la langue de ton assistant.' },
 ]
 

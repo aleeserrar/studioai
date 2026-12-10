@@ -15,11 +15,17 @@ export function getStore(): Store {
   return store
 }
 
-// ---------- the user's own Anthropic API key: kept in this browser only, never sent to our servers ----------
+// ---------- the user's own Anthropic API key: kept in this browser, and in the account only if the user asks ----------
 
 const KEY = 'alee.anthropicKey'
+const FROM_ACCOUNT = 'alee.keyFromAccount' // this browser's copy came from the account: removed at sign-out
 export const apiKey = {
   get: () => (typeof window === 'undefined' ? '' : localStorage.getItem(KEY) || ''),
   set: (k: string) => localStorage.setItem(KEY, k.trim()),
-  clear: () => localStorage.removeItem(KEY),
+  clear: () => {
+    localStorage.removeItem(KEY)
+    localStorage.removeItem(FROM_ACCOUNT)
+  },
+  fromAccount: () => localStorage.getItem(FROM_ACCOUNT) === '1',
+  markFromAccount: (on: boolean) => (on ? localStorage.setItem(FROM_ACCOUNT, '1') : localStorage.removeItem(FROM_ACCOUNT)),
 }

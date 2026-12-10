@@ -14,7 +14,7 @@ StudioAI is the web platform built from the Alee desktop assistant. Before first
 - **their own assistant**: name, greeting, language (Darija, French, English, Darija in Arabic script) and model.
 - **design reviews**: drop or paste an image, then click 🎨 Design. You get a score out of 10 based on measured facts (palette, WCAG contrast, margins, balance) and a report you can download as a PDF or Markdown.
 
-Next.js 16 (static pages), Supabase (accounts by e-mail, data, files), and Claude through **each user's own API key**. The key stays in their browser and never reaches our server.
+Next.js 16 (static pages), Supabase (accounts by e-mail, data, files), and Claude through **each user's own API key**. Claude calls go straight from the browser to Anthropic, never through our server. By default the key stays in the browser; a user can choose to keep it with their account (encrypted in Supabase Vault, read and written only through the `get_my_api_key` / `save_my_api_key` functions, each limited to the signed-in user) so it follows them to every device. The copy on a device is removed at sign-out.
 
 ## Run locally
 
