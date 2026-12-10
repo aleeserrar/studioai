@@ -47,6 +47,15 @@ export function localStore(): Store {
     onAuthChange() {
       return () => {}
     },
+    async signUp(): Promise<'confirm' | 'signedIn'> {
+      throw new Error('Accounts are not configured on this site.')
+    },
+    async resendConfirmation() {},
+    async signIn() {
+      throw new Error('Accounts are not configured on this site.')
+    },
+    async sendPasswordReset() {},
+    async setPassword() {},
     async sendLoginEmail() {
       throw new Error('Accounts are not configured on this site.')
     },

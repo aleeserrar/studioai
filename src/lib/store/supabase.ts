@@ -50,13 +50,39 @@ export function supabaseStore(url: string, anonKey: string): Store {
       const { data } = sb.auth.onAuthStateChange((_e, session) => cb(toUser(session?.user)))
       return () => data.subscription.unsubscribe()
     },
+    async signUp(email, password, redirectTo) {
+      const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: redirectTo } })
+      if (error) throw error
+      // Supabase answers a sign-up for an existing address with a user that has no identities
+      if (data.user && data.user.identities && data.user.identities.length === 0) throw new Error('User already registered')
+      return data.session ? 'signedIn' : 'confirm'
+    },
+    async resendConfirmation(email, redirectTo) {
+      const { error } = await sb.auth.resend({ type: 'signup', email, options: { emailRedirectTo: redirectTo } })
+      if (error) throw error
+    },
+    async signIn(email, password) {
+      const { error } = await sb.auth.signInWithPassword({ email, password })
+      if (error) throw error
+    },
+    async sendPasswordReset(email, redirectTo) {
+      const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo })
+      if (error) throw error
+    },
+    async setPassword(password) {
+      const { error } = await sb.auth.updateUser({ password })
+      if (error) throw error
+    },
     async sendLoginEmail(email, redirectTo) {
       const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo, shouldCreateUser: true } })
       if (error) throw error
     },
     async verifyCode(email, code) {
-      const { error } = await sb.auth.verifyOtp({ email, token: code, type: 'email' })
-      if (error) throw error
+      // one code field for every e-mail we send: sign-in link, sign-up confirmation
+      const first = await sb.auth.verifyOtp({ email, token: code, type: 'email' })
+      if (!first.error) return
+      const second = await sb.auth.verifyOtp({ email, token: code, type: 'signup' })
+      if (second.error) throw first.error
     },
     async signOut() {
       await sb.auth.signOut()

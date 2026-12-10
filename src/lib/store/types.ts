@@ -38,6 +38,13 @@ export interface Store {
   readonly kind: 'supabase' | 'local'
   getUser(): Promise<User | null>
   onAuthChange(cb: (u: User | null) => void): () => void
+  /** New account with a password. 'confirm' = an e-mail (link + code) was sent to confirm the address first. */
+  signUp(email: string, password: string, redirectTo: string): Promise<'confirm' | 'signedIn'>
+  resendConfirmation(email: string, redirectTo: string): Promise<void>
+  signIn(email: string, password: string): Promise<void>
+  /** Sends a link that opens redirectTo signed in, to choose a new password with setPassword. */
+  sendPasswordReset(email: string, redirectTo: string): Promise<void>
+  setPassword(password: string): Promise<void>
   sendLoginEmail(email: string, redirectTo: string): Promise<void>
   verifyCode(email: string, code: string): Promise<void>
   signOut(): Promise<void>
