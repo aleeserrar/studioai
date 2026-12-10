@@ -126,7 +126,9 @@ export function supabaseStore(url: string, anonKey: string): Store {
 
     async getProfile() {
       const id = await uid()
-      const { data } = await sb.from('profiles').select('*').eq('id', id).maybeSingle<ProfileRow>()
+      const { data, error } = await sb.from('profiles').select('*').eq('id', id).maybeSingle<ProfileRow>()
+      // a failed read must not look like a new account (that would show the first-run steps again)
+      if (error) throw error
       if (!data) return { ...DEFAULT_PROFILE }
       return {
         assistantName: data.assistant_name || DEFAULT_PROFILE.assistantName,

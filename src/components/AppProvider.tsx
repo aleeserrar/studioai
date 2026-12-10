@@ -41,6 +41,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false)
   const [user, setUser] = useState<User | null>(null)
   const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE)
+  /** the profile really came from the store (false after a failed read: then we never send anyone to /welcome) */
+  const [profileLoaded, setProfileLoaded] = useState(false)
   const [avatar, setAvatar] = useState<AvatarMedia>(DEFAULT_AVATAR)
   const [key, setKeyState] = useState('')
   const router = useRouter()
@@ -62,9 +64,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         try {
           const p = await store.getProfile()
           setProfile(p)
+          setProfileLoaded(true)
           setAvatar(await media(p.avatarPath, p.avatar.talkPath))
         } catch {
-          setProfile(DEFAULT_PROFILE)
+          // keep what we had (a token refresh reloads too); the next load will try again
         }
         if (store.serverKey) {
           try {
@@ -84,6 +87,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setKeyState('')
         }
         setProfile(DEFAULT_PROFILE)
+        setProfileLoaded(false)
         setAvatar(DEFAULT_AVATAR)
       }
       setReady(true)
@@ -103,9 +107,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!ready) return
     if (!user && !PUBLIC.includes(path)) router.replace('/login')
-    // first visit: avatar, API key and personalisation before anything else
-    else if (user && !profile.onboarded && path !== '/welcome' && !PUBLIC.includes(path)) router.replace('/welcome')
-  }, [ready, user, profile.onboarded, path, router])
+    // first use only: API key, avatar and personalisation before anything else; never again once finished
+    else if (user && profileLoaded && !profile.onboarded && path !== '/welcome' && !PUBLIC.includes(path)) router.replace('/welcome')
+    else if (user && profileLoaded && profile.onboarded && path === '/welcome') router.replace('/')
+  }, [ready, user, profileLoaded, profile.onboarded, path, router])
 
   const value: Ctx = {
     store,
