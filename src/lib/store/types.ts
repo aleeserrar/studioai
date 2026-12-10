@@ -1,3 +1,4 @@
+import type { ModelId } from '../claude'
 import type { Lang } from '../i18n'
 import type { CritiqueReport } from '../critique'
 
@@ -6,14 +7,16 @@ export type AvatarStyle = {
   scale: number // 0.6 – 1.4
   flip: boolean // mirror horizontally
   motion: 'calm' | 'lively' | 'still'
+  /** video avatars: optional second clip played while the assistant thinks or talks */
+  talkPath?: string | null
 }
 
 export type Profile = {
   assistantName: string
   greeting: string // empty = the default greeting of the language
   language: Lang
-  model: 'haiku' | 'sonnet'
-  avatarPath: string | null // null = default Alee
+  model: ModelId
+  avatarPath: string | null // null = default Alee, 'preset:<id>' = ready-made avatar, else an uploaded picture or video
   avatar: AvatarStyle
   onboarded: boolean // finished the first-run steps (avatar, key, personalisation)
 }
@@ -51,7 +54,8 @@ export interface Store {
 
   getProfile(): Promise<Profile>
   saveProfile(p: Partial<Profile>): Promise<Profile>
-  uploadAvatar(png: Blob): Promise<string> // returns the new avatarPath
+  /** Uploads a picture or video (and the optional talking clip), removes older files, returns their paths. */
+  uploadAvatar(main: Blob, talk?: Blob | null): Promise<{ main: string; talk: string | null }>
   avatarUrl(path: string | null): Promise<string> // displayable URL (object URL or default)
 
   listReports(): Promise<ReportMeta[]>
@@ -62,3 +66,6 @@ export interface Store {
   /** Deletes every report, the avatar, the profile and (Supabase) the account itself. */
   deleteEverything(): Promise<void>
 }
+
+/** File extension for an avatar blob (picture or recorded clip). */
+export const extOf = (b: Blob) => (b.type.includes('mp4') ? 'mp4' : b.type.includes('webm') ? 'webm' : 'png')

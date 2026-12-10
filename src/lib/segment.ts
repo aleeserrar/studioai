@@ -8,7 +8,7 @@ const MODEL = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/s
 type Segmenter = import('@mediapipe/tasks-vision').ImageSegmenter
 let segmenter: Promise<Segmenter> | null = null
 
-function getSegmenter() {
+export function getSegmenter() {
   if (!segmenter) {
     segmenter = (async () => {
       const { FilesetResolver, ImageSegmenter } = await import('@mediapipe/tasks-vision')

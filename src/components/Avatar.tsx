@@ -3,11 +3,14 @@
 // hops on success, shakes on error, and leans slightly toward the cursor. Works with any picture.
 import { useEffect, useRef, useState } from 'react'
 import type { AvatarStyle } from '@/lib/store'
+import { AvatarVideo } from './AvatarVideo'
 
 export type AvatarState = 'idle' | 'hover' | 'thinking' | 'talking' | 'happy' | 'oops'
 
 export function Avatar({
   src,
+  kind = 'image',
+  talkSrc,
   style,
   state,
   height,
@@ -17,6 +20,9 @@ export function Avatar({
   onClick,
 }: {
   src: string
+  /** 'video': src (and talkSrc) are stacked colour/mask clips made by makeVideoAvatar */
+  kind?: 'image' | 'video'
+  talkSrc?: string | null
   style: AvatarStyle
   state: AvatarState
   height: number
@@ -80,7 +86,19 @@ export function Avatar({
       />
       <div ref={lean} className="h-full origin-bottom">
         <div className="avatar-body h-full">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {kind === 'video' ? (
+            <AvatarVideo
+              src={src}
+              talkSrc={talkSrc}
+              talking={state === 'talking' || state === 'thinking'}
+              onPointerEnter={onPointerEnter}
+              onPointerLeave={onPointerLeave}
+              onClick={onClick}
+              className="relative h-full w-auto cursor-pointer drop-shadow-[0_6px_10px_rgba(42,29,20,0.12)]"
+              style={{ transform: style.flip ? 'scaleX(-1)' : undefined }}
+            />
+          ) : (
+          // eslint-disable-next-line @next/next/no-img-element
           <img
             src={src}
             alt={alt}
@@ -95,6 +113,7 @@ export function Avatar({
               maskImage: cut ? 'linear-gradient(to bottom, #000 78%, transparent)' : undefined,
             }}
           />
+          )}
         </div>
       </div>
     </div>

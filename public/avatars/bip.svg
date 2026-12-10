@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 420" width="200" height="420"><style>
+.eyes{transform-box:fill-box;transform-origin:center;animation:blink 5.2s infinite}
+@keyframes blink{0%,94%,100%{transform:scaleY(1)}96%{transform:scaleY(.08)}}
+.bob{animation:bob 3.4s ease-in-out infinite;transform-box:fill-box;transform-origin:center bottom}
+@keyframes bob{0%,100%{transform:rotate(0)}50%{transform:rotate(-1.2deg)}}
+@media (prefers-reduced-motion:reduce){.eyes,.bob,.led{animation:none}}
+</style><g class="bob">
+<style>.led{animation:led 1.6s ease-in-out infinite}@keyframes led{50%{opacity:.25}}</style>
+<rect x="74" y="320" width="20" height="70" rx="8" fill="#9aa6b4"/><rect x="106" y="320" width="20" height="70" rx="8" fill="#9aa6b4"/>
+<rect x="62" y="384" width="38" height="18" rx="9" fill="#3c4655"/><rect x="100" y="384" width="38" height="18" rx="9" fill="#3c4655"/>
+<path d="M60 200 Q40 240 46 286" stroke="#9aa6b4" stroke-width="14" fill="none" stroke-linecap="round"/>
+<path d="M140 200 Q166 222 160 170" stroke="#9aa6b4" stroke-width="14" fill="none" stroke-linecap="round"/>
+<circle cx="46" cy="294" r="13" fill="#3c4655"/><circle cx="160" cy="162" r="13" fill="#3c4655"/>
+<rect x="54" y="176" width="92" height="150" rx="24" fill="#e7ecf2"/><rect x="72" y="200" width="56" height="44" rx="10" fill="#3c4655"/>
+<circle cx="86" cy="222" r="6" fill="#4fd1a5" class="led"/><circle cx="100" cy="222" r="6" fill="#f0b429"/><circle cx="114" cy="222" r="6" fill="#e86a5a"/>
+<rect x="72" y="262" width="56" height="8" rx="4" fill="#c8d0da"/><rect x="72" y="278" width="40" height="8" rx="4" fill="#c8d0da"/>
+<rect x="90" y="150" width="20" height="30" fill="#9aa6b4"/>
+<line x1="100" y1="44" x2="100" y2="22" stroke="#9aa6b4" stroke-width="5"/><circle cx="100" cy="18" r="8" fill="#e86a5a" class="led"/>
+<rect x="46" y="44" width="108" height="110" rx="30" fill="#e7ecf2"/><rect x="36" y="82" width="12" height="34" rx="5" fill="#9aa6b4"/><rect x="152" y="82" width="12" height="34" rx="5" fill="#9aa6b4"/>
+<rect x="60" y="62" width="80" height="72" rx="20" fill="#1f2733"/>
+<g class="eyes"><rect x="76" y="84" width="14" height="20" rx="7" fill="#4fd1a5"/><rect x="110" y="84" width="14" height="20" rx="7" fill="#4fd1a5"/></g>
+<path d="M86 116 Q100 126 114 116" stroke="#4fd1a5" stroke-width="4" fill="none" stroke-linecap="round"/>
+</g></svg>

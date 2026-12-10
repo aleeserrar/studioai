@@ -1,4 +1,6 @@
 // Local mode: no account, everything in this browser (IndexedDB). Used when Supabase is not configured.
+import { presetOf, presetUrl } from '../presets'
+import { extOf } from './types'
 import type { CritiqueReport } from '../critique'
 import { DEFAULT_PROFILE, type Profile, type ReportMeta, type Store, type StoredReport, type User } from './types'
 
@@ -74,15 +76,22 @@ export function localStore(): Store {
       await tx('kv', 'readwrite', (s) => s.put(next, 'profile'))
       return next
     },
-    async uploadAvatar(png) {
-      const path = `avatar-${Date.now()}`
-      await tx('kv', 'readwrite', (s) => s.put(png, 'avatar'))
-      return path
+    async uploadAvatar(main, talk) {
+      const now = Date.now()
+      const main_ = `avatar-${now}.${extOf(main)}`
+      const talk_ = talk ? `avatar-talk-${now}.${extOf(talk)}` : null
+      await tx('kv', 'readwrite', (s) => s.put(main, 'avatar'))
+      if (talk) await tx('kv', 'readwrite', (s) => s.put(talk, 'avatar-talk'))
+      else await tx('kv', 'readwrite', (s) => s.delete('avatar-talk'))
+      return { main: main_, talk: talk_ }
     },
     async avatarUrl(path) {
       if (!path) return '/alee.png'
-      const blob = await tx<Blob | undefined>('kv', 'readonly', (s) => s.get('avatar'))
-      return blob ? objectUrl('avatar', blob) : '/alee.png'
+      const preset = presetOf(path)
+      if (preset) return presetUrl(preset)
+      const key = path.startsWith('avatar-talk') ? 'avatar-talk' : 'avatar'
+      const blob = await tx<Blob | undefined>('kv', 'readonly', (s) => s.get(key))
+      return blob ? objectUrl(`${key}:${path}`, blob) : '/alee.png'
     },
 
     async listReports() {

@@ -2,7 +2,35 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { Lang } from './i18n'
 
-export const MODELS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5' } as const
+/** Every current Claude model a user can pick (each user pays with their own key). */
+export const MODELS = {
+  haiku: 'claude-haiku-5-5',
+  sonnet: 'claude-sonnet-5-5',
+  opus: 'claude-opus-5-5',
+  fable: 'claude-fable-5-2',
+} as const
+export type ModelId = keyof typeof MODELS
+export const MODEL_IDS = Object.keys(MODELS) as ModelId[]
+
+/** Shown in the model pickers. Anthropic list prices per million tokens (input / output). */
+export const MODEL_INFO: Record<ModelId, { label: string; note: string; price: string }> = {
+  haiku: { label: 'Haiku 5.5', note: 'rapide et le moins cher', price: '0,10 $ / 0,50 $' },
+  sonnet: { label: 'Sonnet 5.5', note: 'équilibré, très bon en images', price: '2 $ / 10 $' },
+  opus: { label: 'Opus 5.5', note: 'très capable, raisonnement poussé', price: '4 $ / 20 $' },
+  fable: { label: 'Fable 5.2', note: 'le plus capable, le plus cher', price: '8 $ / 40 $' },
+}
+export const isModel = (m: unknown): m is ModelId => typeof m === 'string' && m in MODELS
+/** The next model up, used by the 🧠 "think harder" button (null when already at the top). */
+export const strongerModel = (m: ModelId): ModelId | null => MODEL_IDS[MODEL_IDS.indexOf(m) + 1] ?? null
+/** Effort per model for short chat answers. */
+const CHAT_EFFORT: Record<ModelId, 'low' | 'medium'> = { haiku: 'low', sonnet: 'medium', opus: 'medium', fable: 'medium' }
+
+/** Server-side fallback: if a model declines for policy reasons, Anthropic retries on a suitable model (beta). */
+export const FALLBACK = { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }
+
+type Msg = Anthropic.Beta.Messages.BetaMessageParam
+type Block = Anthropic.Beta.Messages.BetaContentBlock
+export type { Msg as ChatMessage, Block as ChatBlock }
 
 export function client(key: string) {
   const mock = process.env.NEXT_PUBLIC_ALEE_MOCK === '1' && process.env.NODE_ENV === 'development'
@@ -36,16 +64,16 @@ export function systemPrompt(name: string, lang: Lang) {
 export type ChatEvent = { type: 'status'; status: 'thinking' | 'searching' | 'reading' } | { type: 'text'; text: string }
 
 export type ChatResult =
-  | { ok: true; text: string; sources: string[]; content: Anthropic.ContentBlock[] }
-  | { ok: false; error: 'noKey' | 'badKey' | 'rateLimit' | 'error'; detail?: string }
+  | { ok: true; text: string; sources: string[]; content: Block[] }
+  | { ok: false; error: 'noKey' | 'badKey' | 'rateLimit' | 'refused' | 'error'; detail?: string }
 
 /** One user turn. `history` holds earlier turns (full assistant content, so the cache stays valid). */
 export async function chat(opts: {
   key: string
-  model: 'haiku' | 'sonnet'
+  model: ModelId
   name: string
   lang: Lang
-  history: Anthropic.MessageParam[]
+  history: Msg[]
   question: string
   onEvent: (e: ChatEvent) => void
   signal?: AbortSignal
@@ -53,18 +81,19 @@ export async function chat(opts: {
   if (!opts.key) return { ok: false, error: 'noKey' }
   const c = client(opts.key)
   const now = new Date().toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short' })
-  const messages: Anthropic.MessageParam[] = [...opts.history, { role: 'user', content: `${opts.question}\n\n(local time: ${now})` }]
-  const content: Anthropic.ContentBlock[] = []
+  const messages: Msg[] = [...opts.history, { role: 'user', content: `${opts.question}\n\n(local time: ${now})` }]
+  const content: Block[] = []
   let text = ''
   try {
     // server tools may pause a long turn: resume a few times by sending the paused content back
     for (let round = 0; round < 3; round++) {
-      const stream = c.messages.stream(
+      const stream = c.beta.messages.stream(
         {
+          ...FALLBACK,
           model: MODELS[opts.model],
-          max_tokens: 4000,
+          max_tokens: opts.model === 'haiku' || opts.model === 'sonnet' ? 4000 : 8000,
           system: [{ type: 'text', text: systemPrompt(opts.name, opts.lang), cache_control: { type: 'ephemeral' } }],
-          output_config: { effort: opts.model === 'sonnet' ? 'medium' : 'low' },
+          output_config: { effort: CHAT_EFFORT[opts.model] },
           tools: [
             { type: 'web_search_20260318', name: 'web_search', max_uses: 3 },
             { type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 2 },
@@ -85,6 +114,7 @@ export async function chat(opts: {
       })
       const msg = await stream.finalMessage()
       content.push(...msg.content)
+      if (msg.stop_reason === 'refusal' && !text.trim()) return { ok: false, error: 'refused' }
       if (msg.stop_reason !== 'pause_turn') break
     }
     return { ok: true, text: text.trim(), sources: sourcesOf(content), content }
@@ -97,7 +127,7 @@ export async function chat(opts: {
 }
 
 /** Links Claude cited, else the first search results it read. */
-export function sourcesOf(content: Anthropic.ContentBlock[]): string[] {
+export function sourcesOf(content: Block[]): string[] {
   const cited = new Set<string>()
   for (const b of content) {
     if (b.type === 'text' && b.citations) for (const c of b.citations) if ('url' in c && c.url) cited.add(c.url)

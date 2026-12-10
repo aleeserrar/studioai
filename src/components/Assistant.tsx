@@ -3,8 +3,7 @@
 // can be reviewed with 🎨 Design.
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type Anthropic from '@anthropic-ai/sdk'
-import { chat } from '@/lib/claude'
+import { chat, MODEL_INFO, strongerModel, type ChatMessage } from '@/lib/claude'
 import { critique } from '@/lib/critique'
 import { t as strings } from '@/lib/i18n'
 import { canListen, canSpeak, listen, speak, stopSpeaking } from '@/lib/voice'
@@ -44,7 +43,7 @@ function Linkified({ text }: { text: string }) {
 const IMAGE_TYPES = /^image\/(png|jpe?g|webp|gif|svg\+xml|avif|bmp)$/
 
 export function Assistant() {
-  const { ready, user, profile, avatarUrl, key, store } = useApp()
+  const { ready, user, profile, avatar, key, store } = useApp()
   const t = strings(profile.language)
   const [lines, setLines] = useState<Line[]>([])
   const [live, setLive] = useState('')
@@ -56,7 +55,7 @@ export function Assistant() {
   const [image, setImage] = useState<{ file: File; url: string } | null>(null)
   const [dragging, setDragging] = useState(false)
   const [copied, setCopied] = useState<number | null>(null)
-  const history = useRef<Anthropic.MessageParam[]>([])
+  const history = useRef<ChatMessage[]>([])
   const input = useRef<HTMLInputElement>(null)
   const abort = useRef<AbortController | null>(null)
   const historyBox = useRef<HTMLElement>(null)
@@ -175,7 +174,7 @@ export function Assistant() {
     return () => window.removeEventListener('paste', onPaste)
   }, [attach])
 
-  const errorText = (e: string) => (e === 'noKey' ? t.noKey : e === 'badKey' ? t.badKey : e === 'rateLimit' ? t.rateLimit : t.error)
+  const errorText = (e: string) => (e === 'noKey' ? t.noKey : e === 'badKey' ? t.badKey : e === 'rateLimit' ? t.rateLimit : e === 'refused' ? t.refused : t.error)
 
   async function ask(e?: React.FormEvent, spoken = false) {
     e?.preventDefault()
@@ -190,7 +189,7 @@ export function Assistant() {
     abort.current = new AbortController()
     const res = await chat({
       key,
-      model: think ? 'sonnet' : profile.model,
+      model: think ? (strongerModel(profile.model) ?? profile.model) : profile.model,
       name: profile.assistantName,
       lang: profile.language,
       history: history.current,
@@ -208,7 +207,7 @@ export function Assistant() {
     setBusy(false)
     setThink(false)
     if (res.ok) {
-      const turn: Anthropic.MessageParam[] = [
+      const turn: ChatMessage[] = [
         { role: 'user', content: q },
         { role: 'assistant', content: res.content },
       ]
@@ -488,13 +487,15 @@ export function Assistant() {
             🖼️ Image
             <input type="file" accept="image/*" className="hidden" onChange={(e) => attach(e.target.files?.[0])} />
           </label>
-          <button
-            onClick={() => setThink((v) => !v)}
-            title={t.think}
-            className={`rounded-full border px-2.5 py-1 ${think ? 'border-mint bg-mint text-white' : 'border-edge bg-white text-muted hover:text-ink'}`}
-          >
-            🧠 Sonnet
-          </button>
+          {strongerModel(profile.model) && (
+            <button
+              onClick={() => setThink((v) => !v)}
+              title={`${t.think} (${MODEL_INFO[strongerModel(profile.model)!].label})`}
+              className={`rounded-full border px-2.5 py-1 ${think ? 'border-mint bg-mint text-white' : 'border-edge bg-white text-muted hover:text-ink'}`}
+            >
+              🧠 {MODEL_INFO[strongerModel(profile.model)!].label.split(' ')[0]}
+            </button>
+          )}
           <button onClick={review} title={t.designTip} className="rounded-full border border-edge bg-white px-2.5 py-1 text-muted hover:text-ink">
             {t.design}
           </button>
@@ -515,7 +516,9 @@ export function Assistant() {
       {/* avatar */}
       <div className="shrink-0">
         <Avatar
-          src={avatarUrl}
+          src={avatar.url}
+          kind={avatar.kind}
+          talkSrc={avatar.talkUrl}
           style={profile.avatar}
           state={state}
           height={mobile ? (lines.length ? 130 : 180) : height}

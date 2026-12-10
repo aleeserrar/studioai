@@ -5,13 +5,16 @@ create table if not exists public.profiles (
   assistant_name text default 'Alee',
   greeting text default '',
   language text default 'darija' check (language in ('darija', 'fr', 'en', 'ar')),
-  model text default 'haiku' check (model in ('haiku', 'sonnet')),
+  model text default 'haiku' check (model in ('haiku', 'sonnet', 'opus', 'fable')),
   avatar_path text,
   avatar jsonb default '{}'::jsonb,
   onboarded boolean default false,
   updated_at timestamptz default now()
 );
 alter table public.profiles enable row level security;
+-- every public Claude model (projects created before this list grew get the new check too)
+alter table public.profiles drop constraint if exists profiles_model_check;
+alter table public.profiles add constraint profiles_model_check check (model in ('haiku', 'sonnet', 'opus', 'fable'));
 drop policy if exists "profiles: own row" on public.profiles;
 create policy "profiles: own row" on public.profiles
   for all using (auth.uid() = id) with check (auth.uid() = id);
@@ -37,9 +40,9 @@ grant select, insert, update, delete on public.profiles, public.reports to authe
 -- Private buckets; files live under "<user id>/…"
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values
-  ('avatars', 'avatars', false, 5242880, array['image/png']),
+  ('avatars', 'avatars', false, 26214400, array['image/png', 'video/webm', 'video/mp4']),
   ('designs', 'designs', false, 10485760, array['image/png'])
-on conflict (id) do nothing;
+on conflict (id) do update set file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
 
 drop policy if exists "alee files: own folder read" on storage.objects;
 drop policy if exists "alee files: own folder write" on storage.objects;

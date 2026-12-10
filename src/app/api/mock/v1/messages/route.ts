@@ -5,7 +5,7 @@ import { NextResponse } from 'next/server'
 /** The SDK sends the key as x-api-key or as Authorization: Bearer depending on its version. */
 const keyOf = (req: Request) => req.headers.get('x-api-key') || (req.headers.get('authorization') || '').replace(/^Bearer /, '')
 
-const KNOWN_MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-5']
+const KNOWN_MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2']
 
 type Body = {
   model: string

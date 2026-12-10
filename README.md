@@ -2,9 +2,15 @@
 
 Live: https://studioai-indol.vercel.app
 
-StudioAI is the web platform built from the Alee desktop assistant. Before first use, every new user goes through three steps at `/welcome`: import an avatar picture, add an Anthropic API key, and personalise the assistant. Each user then has:
+StudioAI is the web platform built from the Alee desktop assistant. Before first use, every new user goes through three steps at `/welcome`: choose an avatar, add an Anthropic API key, and personalise the assistant. Each user then has:
 
-- **their own avatar**: a photo whose background is removed in the browser (MediaPipe), with a size, a mirror option and an animation (calm, lively, still). The animation reacts while it listens, thinks, talks, succeeds or fails.
+- **their own avatar**, picked one of three ways:
+  - a **ready-made character** (six SVG illustrations in `public/avatars`, drawn for StudioAI, with blinking eyes);
+  - a **photo** whose background is removed in the browser (MediaPipe);
+  - **videos**, as in the Alee desktop app: a looping clip at rest and an optional clip played while the assistant thinks or talks (15 s max each). `src/lib/videoAvatar.ts` cuts out every frame in the browser and records a "stacked" clip (colour on top, mask below); `src/components/AvatarVideo.tsx` plays it as a transparent animation with WebGL and cross-fades between the two clips.
+
+  Each avatar has a size, a mirror option and an animation (calm, lively, still) that reacts while it listens, thinks, talks, succeeds or fails.
+- **their choice of Claude model**: Haiku 5.5, Sonnet 5.5, Opus 5.5 or Fable 5.2, with Anthropic's prices shown. The 🧠 button sends one question to the next model up. Chat requests enable Anthropic's server-side fallback (`fallbacks: "default"`), so a request a model declines for policy reasons is retried on a suitable model.
 - **their own assistant**: name, greeting, language (Darija, French, English, Darija in Arabic script) and model.
 - **design reviews**: drop or paste an image, then click 🎨 Design. You get a score out of 10 based on measured facts (palette, WCAG contrast, margins, balance) and a report you can download as a PDF or Markdown.
 
@@ -46,6 +52,6 @@ This repository is connected to the Vercel project: every push to `main` deploys
 
 ## Costs and privacy
 
-- Claude: each user pays with their own key. Expect about $0.002 per message (Haiku 5.5) and about $0.05 per design review (Sonnet 5.5). Advise users to set a spending limit on their key.
+- Claude: each user pays with their own key. Haiku 5.5 is the cheapest default; Opus 5.5 and Fable 5.2 cost 40 to 80 times more per token. A design review uses Sonnet 5.5, about $0.05. Advise users to set a spending limit on their key.
 - Photos are cut out on the device. Only the final PNG is sent, to the user's private Supabase folder.
 - **Delete my account** removes the user's files, reports and profile.

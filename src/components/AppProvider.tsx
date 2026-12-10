@@ -3,6 +3,10 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { apiKey, DEFAULT_PROFILE, getStore, type Profile, type Store, type User } from '@/lib/store'
+import { isVideoPath } from '@/lib/videoAvatar'
+
+export type AvatarMedia = { url: string; kind: 'image' | 'video'; talkUrl: string | null }
+const DEFAULT_AVATAR: AvatarMedia = { url: '/alee.png', kind: 'image', talkUrl: null }
 
 type Ctx = {
   store: Store
@@ -10,10 +14,12 @@ type Ctx = {
   user: User | null
   profile: Profile
   avatarUrl: string
+  /** the avatar to show: picture or video clip, plus the optional talking clip */
+  avatar: AvatarMedia
   key: string
   setKey: (k: string) => void
   saveProfile: (p: Partial<Profile>) => Promise<void>
-  refreshAvatar: (path: string | null) => Promise<void>
+  refreshAvatar: (path: string | null, talkPath?: string | null) => Promise<void>
 }
 
 const AppCtx = createContext<Ctx | null>(null)
@@ -30,10 +36,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false)
   const [user, setUser] = useState<User | null>(null)
   const [profile, setProfile] = useState<Profile>(DEFAULT_PROFILE)
-  const [avatarUrl, setAvatarUrl] = useState('/alee.png')
+  const [avatar, setAvatar] = useState<AvatarMedia>(DEFAULT_AVATAR)
   const [key, setKeyState] = useState('')
   const router = useRouter()
   const path = usePathname()
+
+  const media = useCallback(
+    async (path: string | null, talkPath?: string | null): Promise<AvatarMedia> => ({
+      url: await store.avatarUrl(path),
+      kind: isVideoPath(path) ? 'video' : 'image',
+      talkUrl: isVideoPath(path) && talkPath ? await store.avatarUrl(talkPath) : null,
+    }),
+    [store],
+  )
 
   const load = useCallback(
     async (u: User | null) => {
@@ -42,17 +57,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         try {
           const p = await store.getProfile()
           setProfile(p)
-          setAvatarUrl(await store.avatarUrl(p.avatarPath))
+          setAvatar(await media(p.avatarPath, p.avatar.talkPath))
         } catch {
           setProfile(DEFAULT_PROFILE)
         }
       } else {
         setProfile(DEFAULT_PROFILE)
-        setAvatarUrl('/alee.png')
+        setAvatar(DEFAULT_AVATAR)
       }
       setReady(true)
     },
-    [store],
+    [store, media],
   )
 
   useEffect(() => {
@@ -75,7 +90,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ready,
     user,
     profile,
-    avatarUrl,
+    avatarUrl: avatar.url,
+    avatar,
     key,
     setKey: (k) => {
       if (k) apiKey.set(k)
@@ -83,7 +99,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setKeyState(k.trim())
     },
     saveProfile: async (p) => setProfile(await store.saveProfile(p)),
-    refreshAvatar: async (p) => setAvatarUrl(await store.avatarUrl(p)),
+    refreshAvatar: async (p, t) => setAvatar(await media(p, t)),
   }
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>
 }

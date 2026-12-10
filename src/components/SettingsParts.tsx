@@ -5,9 +5,11 @@ import Anthropic from '@anthropic-ai/sdk'
 import { Avatar, type AvatarState } from '@/components/Avatar'
 import { useApp } from '@/components/AppProvider'
 import { loadImage } from '@/lib/analyze'
-import { client, MODELS } from '@/lib/claude'
+import { client, MODEL_IDS, MODEL_INFO, MODELS, type ModelId } from '@/lib/claude'
 import { LANGS, t as strings, type Lang } from '@/lib/i18n'
 import { makeAvatar } from '@/lib/segment'
+import { PRESETS, presetOf, presetPath, presetUrl } from '@/lib/presets'
+import { isVideoPath, makeVideoAvatar, MAX_SECONDS, type VideoAvatar } from '@/lib/videoAvatar'
 import type { AvatarStyle } from '@/lib/store'
 
 export const card = 'rounded-2xl border border-edge bg-white p-5'
@@ -18,26 +20,45 @@ export const primary = 'rounded-xl bg-mint px-3 py-2 text-sm font-semibold text-
 
 // ---------- avatar ----------
 
+type Tab = 'photo' | 'video' | 'preset'
+type Preview =
+  | { kind: 'photo'; url: string; png: Blob }
+  | { kind: 'preset'; id: string }
+  | { kind: 'video'; main: VideoAvatar; talk: VideoAvatar | null }
+
+const TABS: [Tab, string][] = [
+  ['preset', '✨ Avatars prêts'],
+  ['photo', '📷 Photo'],
+  ['video', '🎬 Vidéo'],
+]
+
 /** With onDone (first-run steps), the main button saves and moves on, or just moves on when nothing changed. */
 export function AvatarEditor({ onDone }: { onDone?: () => void } = {}) {
-  const { profile, avatarUrl, store, saveProfile, refreshAvatar } = useApp()
-  const [preview, setPreview] = useState<{ url: string; png: Blob } | null>(null)
+  const { profile, avatar, store, saveProfile, refreshAvatar } = useApp()
+  const [tab, setTab] = useState<Tab>(presetOf(profile.avatarPath) ? 'preset' : isVideoPath(profile.avatarPath) ? 'video' : 'photo')
+  const [preview, setPreview] = useState<Preview | null>(null)
   const [source, setSource] = useState<HTMLImageElement | null>(null)
   const [removeBg, setRemoveBg] = useState(true)
+  const [clips, setClips] = useState<{ main?: File; talk?: File }>({})
   const [style, setStyle] = useState<AvatarStyle>(profile.avatar)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [demo, setDemo] = useState<AvatarState>('idle')
 
+  function show(next: Preview | null) {
+    setPreview((old) => {
+      if (old?.kind === 'photo' && old.url !== (next as { url?: string } | null)?.url) URL.revokeObjectURL(old.url)
+      return next
+    })
+  }
+
+  // ---- photo
   async function process(img: HTMLImageElement, bg: boolean) {
     setError('')
     setBusy(bg ? 'Je détoure la photo…' : 'Préparation…')
     try {
       const out = await makeAvatar(img, bg)
-      setPreview((old) => {
-        if (old) URL.revokeObjectURL(old.url)
-        return out
-      })
+      show({ kind: 'photo', ...out })
     } catch (e) {
       setError(`Détourage impossible (${e instanceof Error ? e.message : e}). Essaie sans détourage ou avec un PNG transparent.`)
     } finally {
@@ -47,9 +68,14 @@ export function AvatarEditor({ onDone }: { onDone?: () => void } = {}) {
 
   async function pick(file?: File) {
     if (!file) return
+    if (file.type.startsWith('video/')) {
+      setTab('video')
+      return pickClip('main', file)
+    }
     if (file.size > 15 * 1024 * 1024) return setError('Image trop lourde (15 Mo max).')
     try {
       const img = await loadImage(file)
+      setTab('photo')
       setSource(img)
       // a PNG that already has transparency is kept as is
       const keep = file.type === 'image/png' || file.type === 'image/webp' ? await hasTransparency(img) : false
@@ -60,19 +86,75 @@ export function AvatarEditor({ onDone }: { onDone?: () => void } = {}) {
     }
   }
 
+  // ---- video
+  async function cut(file: File, bg: boolean, label: string) {
+    return makeVideoAvatar(file, bg, (p, step) =>
+      setBusy(step === 'analyse' ? `${label} : je repère la personne…` : `${label} : détourage ${Math.round(p * 100)} %`),
+    )
+  }
+
+  async function makeClips(next: { main?: File; talk?: File }, bg: boolean, only?: 'main' | 'talk') {
+    setError('')
+    if (!next.main) {
+      setError('Commence par la vidéo « au repos » : c’est elle qui tourne en boucle.')
+      return
+    }
+    try {
+      const cur = preview?.kind === 'video' ? preview : null
+      const main = only === 'talk' && cur ? cur.main : await cut(next.main, bg, 'Vidéo au repos')
+      const talk = next.talk ? (only === 'main' && cur?.talk ? cur.talk : await cut(next.talk, bg, 'Vidéo quand il parle')) : null
+      if (cur && cur.main !== main) URL.revokeObjectURL(cur.main.url)
+      if (cur?.talk && cur.talk !== talk) URL.revokeObjectURL(cur.talk.url)
+      show({ kind: 'video', main, talk })
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e)
+      setError(
+        m === 'browser'
+          ? 'Ce navigateur ne sait pas enregistrer de vidéo. Essaie avec Chrome, Edge ou un Safari récent.'
+          : `Je n’arrive pas à traiter cette vidéo (${m}). Essaie un MP4 ou un WebM court.`,
+      )
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function pickClip(which: 'main' | 'talk', file?: File) {
+    if (!file) return
+    if (file.size > 100 * 1024 * 1024) return setError('Vidéo trop lourde (100 Mo max).')
+    const next = { ...clips, [which]: file }
+    setClips(next)
+    await makeClips(next, removeBg, which)
+  }
+
+  // ---- save
   async function save() {
     setBusy('Enregistrement…')
     setError('')
     try {
       let avatarPath = profile.avatarPath
-      if (preview) avatarPath = await store.uploadAvatar(preview.png)
-      await saveProfile({ avatarPath, avatar: style })
-      await refreshAvatar(avatarPath)
-      setPreview(null)
+      let talkPath = profile.avatar.talkPath ?? null
+      if (preview?.kind === 'preset') {
+        avatarPath = presetPath(preview.id)
+        talkPath = null
+      } else if (preview?.kind === 'photo') {
+        avatarPath = (await store.uploadAvatar(preview.png)).main
+        talkPath = null
+      } else if (preview?.kind === 'video') {
+        const up = await store.uploadAvatar(preview.main.blob, preview.talk?.blob)
+        avatarPath = up.main
+        talkPath = up.talk
+      }
+      const next = { ...style, talkPath }
+      await saveProfile({ avatarPath, avatar: next })
+      await refreshAvatar(avatarPath, talkPath)
+      setStyle(next)
+      show(null)
       setSource(null)
+      setClips({})
       onDone?.()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      const m = e instanceof Error ? e.message : String(e)
+      setError(/mime|size|exceeded|too large/i.test(m) ? `Fichier refusé par le serveur (${m}). Essaie une vidéo plus courte.` : m)
     } finally {
       setBusy('')
     }
@@ -80,15 +162,26 @@ export function AvatarEditor({ onDone }: { onDone?: () => void } = {}) {
 
   async function resetToDefault() {
     setBusy('…')
-    await saveProfile({ avatarPath: null, avatar: { scale: 1, flip: false, motion: 'calm' } })
+    const style0: AvatarStyle = { scale: 1, flip: false, motion: 'calm', talkPath: null }
+    await saveProfile({ avatarPath: null, avatar: style0 })
     await refreshAvatar(null)
-    setStyle({ scale: 1, flip: false, motion: 'calm' })
-    setPreview(null)
+    setStyle(style0)
+    show(null)
     setSource(null)
+    setClips({})
     setBusy('')
   }
 
   const changed = !!preview || JSON.stringify(style) !== JSON.stringify(profile.avatar)
+  const shown =
+    preview?.kind === 'photo'
+      ? { src: preview.url, kind: 'image' as const, talkSrc: null }
+      : preview?.kind === 'preset'
+        ? { src: presetUrl(preview.id), kind: 'image' as const, talkSrc: null }
+        : preview?.kind === 'video'
+          ? { src: preview.main.url, kind: 'video' as const, talkSrc: preview.talk?.url ?? null }
+          : { src: avatar.url, kind: avatar.kind, talkSrc: avatar.talkUrl }
+  const currentPreset = preview?.kind === 'preset' ? preview.id : !preview ? presetOf(profile.avatarPath) : null
 
   return (
     <section className={`${card} grid gap-6 md:grid-cols-[300px_1fr]`}>
@@ -100,41 +193,115 @@ export function AvatarEditor({ onDone }: { onDone?: () => void } = {}) {
           void pick(e.dataTransfer.files?.[0])
         }}
       >
-        <Avatar src={preview?.url || avatarUrl} style={style} state={demo} height={330} alt="Avatar" />
-        {busy && <div className="absolute inset-0 grid place-items-center bg-paper/80 text-sm font-semibold text-mint">{busy}</div>}
+        <Avatar {...shown} style={style} state={demo} height={330} alt="Avatar" />
+        {busy && <div className="absolute inset-0 grid place-items-center bg-paper/85 px-6 text-center text-sm font-semibold text-mint">{busy}</div>}
       </div>
       <div className="space-y-4">
         <div>
           <h2 className={label}>Avatar</h2>
-          <p className="mt-1 text-sm text-muted">
-            Choisis une photo (de toi, d’un personnage, d’une mascotte…). Le fond est retiré directement dans ton navigateur : la photo n’est envoyée
-            nulle part avant que tu enregistres.
-          </p>
+          <div role="tablist" className="mt-2 inline-flex rounded-xl border border-edge bg-paper p-1 text-sm">
+            {TABS.map(([id, text]) => (
+              <button
+                key={id}
+                role="tab"
+                aria-selected={tab === id}
+                onClick={() => setTab(id)}
+                className={`rounded-lg px-3 py-1.5 ${tab === id ? 'bg-ink font-semibold text-white' : 'text-muted hover:text-ink'}`}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <label className={`${primary} cursor-pointer`}>
-            📷 Choisir une photo
-            <input type="file" accept="image/png,image/jpeg,image/webp,image/avif,image/gif" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
-          </label>
-          {source && (
+
+        {tab === 'preset' && (
+          <div>
+            <p className="text-sm text-muted">Des personnages dessinés pour StudioAI, prêts à l’emploi. Ils clignent des yeux et bougent avec l’assistant.</p>
+            <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6">
+              {PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  onClick={() => show({ kind: 'preset', id: p.id })}
+                  aria-pressed={currentPreset === p.id}
+                  className={`flex flex-col items-center rounded-xl border p-1.5 pt-2 text-xs ${currentPreset === p.id ? 'border-mint bg-mint/10 font-semibold' : 'border-edge hover:bg-paper'}`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={presetUrl(p.id)} alt="" className="h-20 w-auto" />
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {tab === 'photo' && (
+          <div className="space-y-3">
+            <p className="text-sm text-muted">
+              Choisis une photo (de toi, d’un personnage, d’une mascotte…). Le fond est retiré directement dans ton navigateur : la photo n’est envoyée
+              nulle part avant que tu enregistres.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className={`${primary} cursor-pointer`}>
+                📷 Choisir une photo
+                <input type="file" accept="image/png,image/jpeg,image/webp,image/avif,image/gif" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
+              </label>
+              {source && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={removeBg}
+                    onChange={(e) => {
+                      setRemoveBg(e.target.checked)
+                      void process(source, e.target.checked)
+                    }}
+                  />
+                  Retirer le fond
+                </label>
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === 'video' && (
+          <div className="space-y-3">
+            <p className="text-sm text-muted">
+              Comme dans l’app Alee : une courte vidéo de toi ou d’un personnage (filmée ou générée par IA), {MAX_SECONDS} s max. Le fond est retiré
+              image par image dans ton navigateur, puis l’avatar tourne en boucle. Ajoute une 2ᵉ vidéo si tu veux qu’il change de geste quand il parle.
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {(
+                [
+                  ['main', '1. Au repos (en boucle)', 'obligatoire'],
+                  ['talk', '2. Quand il parle', 'facultatif'],
+                ] as const
+              ).map(([which, title, note]) => (
+                <label key={which} className="cursor-pointer rounded-xl border border-dashed border-edge p-3 text-sm hover:bg-paper">
+                  <span className="font-semibold">🎬 {title}</span> <span className="text-xs text-muted">· {note}</span>
+                  <span className="mt-1 block truncate text-xs text-muted">{clips[which]?.name || 'MP4, WebM ou MOV'}</span>
+                  <input type="file" accept="video/mp4,video/webm,video/quicktime" className="hidden" onChange={(e) => pickClip(which, e.target.files?.[0])} />
+                </label>
+              ))}
+            </div>
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 checked={removeBg}
                 onChange={(e) => {
                   setRemoveBg(e.target.checked)
-                  void process(source, e.target.checked)
+                  if (clips.main) void makeClips(clips, e.target.checked)
                 }}
               />
-              Retirer le fond
+              Retirer le fond (décoche si ta vidéo a déjà un fond uni que tu veux garder)
             </label>
-          )}
-          {profile.avatarPath && (
-            <button className={btn} onClick={resetToDefault} disabled={!!busy}>
-              Revenir à Alee
-            </button>
-          )}
-        </div>
+            <p className="text-xs text-muted">Astuce : une personne en entier, caméra fixe, fond simple. Le traitement dure à peu près la longueur de la vidéo ; garde l’onglet ouvert.</p>
+          </div>
+        )}
+
+        {profile.avatarPath && (
+          <button className={`${btn} text-xs`} onClick={resetToDefault} disabled={!!busy}>
+            Revenir à Alee
+          </button>
+        )}
 
         <div className="grid gap-4 sm:grid-cols-3">
           <div>
@@ -205,8 +372,9 @@ export function AvatarEditor({ onDone }: { onDone?: () => void } = {}) {
             <button
               className={btn}
               onClick={() => {
-                setPreview(null)
+                show(null)
                 setSource(null)
+                setClips({})
                 setStyle(profile.avatar)
               }}
             >
@@ -280,14 +448,27 @@ export function AssistantCard() {
         </div>
         <div>
           <div className="text-sm font-semibold">Modèle par défaut</div>
-          <select className={`${field} mt-1`} value={profile.model} onChange={(e) => save({ model: e.target.value as 'haiku' | 'sonnet' })}>
-            <option value="haiku">Haiku 5.5 — rapide et économique</option>
-            <option value="sonnet">Sonnet 5.5 — plus fin, plus cher</option>
-          </select>
+          <ModelPicker value={profile.model} onChange={(model) => save({ model })} />
         </div>
       </div>
-      <p className="text-xs text-muted">Les avis design utilisent toujours Sonnet 5.5 (meilleure lecture des images).</p>
+      <p className="text-xs text-muted">Prix Anthropic par million de jetons (entrée / sortie), payés avec ta propre clé. Le bouton 🧠 passe une question au modèle du dessus. Les avis design utilisent Sonnet 5.5.</p>
     </section>
+  )
+}
+
+/** Every public Claude model, with its price, so each user picks what fits their budget. */
+export function ModelPicker({ value, onChange }: { value: ModelId; onChange: (m: ModelId) => void }) {
+  return (
+    <>
+      <select className={`${field} mt-1`} value={value} onChange={(e) => onChange(e.target.value as ModelId)}>
+        {MODEL_IDS.map((m) => (
+          <option key={m} value={m}>
+            {MODEL_INFO[m].label} — {MODEL_INFO[m].note}
+          </option>
+        ))}
+      </select>
+      <span className="mt-1 block text-xs text-muted">Prix : {MODEL_INFO[value].price} par million de jetons (entrée / sortie)</span>
+    </>
   )
 }
 

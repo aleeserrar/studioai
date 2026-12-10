@@ -1,8 +1,10 @@
 // Accounts: Supabase Auth (email link or code), Postgres (profiles, reports) and Storage (avatar, design images).
 // Every row and file is protected by row level security (supabase/schema.sql): a user only reaches their own.
+import { isModel } from '../claude'
+import { presetOf, presetUrl } from '../presets'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { CritiqueReport } from '../critique'
-import { DEFAULT_PROFILE, type Profile, type ReportMeta, type Store, type StoredReport, type User } from './types'
+import { DEFAULT_PROFILE, type Profile, type ReportMeta, type Store, type StoredReport, type User, extOf } from './types'
 
 type ProfileRow = {
   id: string
@@ -97,7 +99,7 @@ export function supabaseStore(url: string, anonKey: string): Store {
         assistantName: data.assistant_name || DEFAULT_PROFILE.assistantName,
         greeting: data.greeting || '',
         language: (data.language as Profile['language']) || DEFAULT_PROFILE.language,
-        model: data.model === 'sonnet' ? 'sonnet' : 'haiku',
+        model: isModel(data.model) ? data.model : 'haiku',
         avatarPath: data.avatar_path,
         avatar: { ...DEFAULT_PROFILE.avatar, ...(data.avatar || {}) },
         onboarded: !!data.onboarded,
@@ -121,19 +123,26 @@ export function supabaseStore(url: string, anonKey: string): Store {
       if (error) throw error
       return next
     },
-    async uploadAvatar(png) {
+    async uploadAvatar(main, talk) {
       const id = await uid()
-      const path = `${id}/avatar-${Date.now()}.png`
-      const { error } = await sb.storage.from('avatars').upload(path, png, { contentType: 'image/png', upsert: true })
-      if (error) throw error
-      // keep only the newest avatar file
+      const now = Date.now()
+      const put = async (b: Blob, name: string) => {
+        const path = `${id}/${name}-${now}.${extOf(b)}`
+        const { error } = await sb.storage.from('avatars').upload(path, b, { contentType: b.type.split(';')[0] || 'image/png', upsert: true })
+        if (error) throw error
+        return path
+      }
+      const paths = { main: await put(main, 'avatar'), talk: talk ? await put(talk, 'avatar-talk') : null }
+      // keep only the newest avatar files
       const { data: files } = await sb.storage.from('avatars').list(id)
-      const old = (files || []).map((f) => `${id}/${f.name}`).filter((p) => p !== path)
+      const old = (files || []).map((f) => `${id}/${f.name}`).filter((p) => p !== paths.main && p !== paths.talk)
       if (old.length) await sb.storage.from('avatars').remove(old)
-      return path
+      return paths
     },
     async avatarUrl(path) {
       if (!path) return '/alee.png'
+      const preset = presetOf(path)
+      if (preset) return presetUrl(preset)
       return (await blobUrl('avatars', path)) || '/alee.png'
     },
 

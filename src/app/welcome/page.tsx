@@ -6,11 +6,11 @@ import { useRouter } from 'next/navigation'
 import { Avatar } from '@/components/Avatar'
 import { useApp } from '@/components/AppProvider'
 import { Logo } from '@/components/Logo'
-import { AvatarEditor, field, KeyCard, primary, btn } from '@/components/SettingsParts'
+import { AvatarEditor, field, KeyCard, ModelPicker, primary, btn } from '@/components/SettingsParts'
 import { LANGS, t as strings, type Lang } from '@/lib/i18n'
 
 const STEPS = [
-  { title: 'Ton avatar', hint: 'Importe une photo : le fond est retiré automatiquement.' },
+  { title: 'Ton avatar', hint: 'Un avatar prêt, ta photo ou tes vidéos, détourées automatiquement.' },
   { title: 'Ta clé API', hint: 'Elle permet à l’assistant de répondre. Elle reste sur cet appareil.' },
   { title: 'Personnalisation', hint: 'Le nom, la phrase d’accueil et la langue de ton assistant.' },
 ]
@@ -84,7 +84,7 @@ export default function Welcome() {
 }
 
 function Personalise({ onBack }: { onBack: () => void }) {
-  const { profile, avatarUrl, saveProfile } = useApp()
+  const { profile, avatar, saveProfile } = useApp()
   const router = useRouter()
   const [name, setName] = useState(profile.assistantName)
   const [greeting, setGreeting] = useState(profile.greeting)
@@ -139,10 +139,7 @@ function Personalise({ onBack }: { onBack: () => void }) {
           </label>
           <label className="block">
             <span className="text-sm font-semibold">Modèle</span>
-            <select className={`${field} mt-1`} value={model} onChange={(e) => setModel(e.target.value as 'haiku' | 'sonnet')}>
-              <option value="haiku">Haiku 5.5 — rapide et économique</option>
-              <option value="sonnet">Sonnet 5.5 — plus fin, plus cher</option>
-            </select>
+            <ModelPicker value={model} onChange={setModel} />
           </label>
         </div>
         <p className="text-xs text-muted">Tout se modifie plus tard dans Réglages.</p>
@@ -163,7 +160,7 @@ function Personalise({ onBack }: { onBack: () => void }) {
           🍵 {shownGreeting}
           <span aria-hidden className="absolute -bottom-[7px] left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 border-b border-r border-edge bg-white" />
         </div>
-        <Avatar src={avatarUrl} style={profile.avatar} state="idle" height={230} alt={shownName} />
+        <Avatar src={avatar.url} kind={avatar.kind} talkSrc={avatar.talkUrl} style={profile.avatar} state="idle" height={230} alt={shownName} />
       </div>
     </form>
   )
