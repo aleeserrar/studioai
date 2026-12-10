@@ -19,6 +19,19 @@ export type Facts = {
   weightCenter?: { x: number; y: number }
   contentBox?: { left: number; top: number; right: number; bottom: number }
   leftRightSymmetry: number
+  /** contrast measured zone by zone (4×4 grid): catches text over photos and gradients that the global palette misses */
+  regions?: { zone: string; background: string; ink: string; inkShare: number; ratio: number; wcag: string }[]
+  /** |left − right| and |top − bottom| margins, as a share of width / height */
+  marginBalance?: { horizontal: number; vertical: number }
+}
+
+/** Text blocks located by Claude, turned into sizes and alignments by the app. */
+export type TextBlock = { text: string; role: string; x: number; y: number; w: number; h: number; lines: number }
+export type TextCheck = {
+  phoneWidth: number
+  sizes: { text: string; role: string; linePx: number; verdict: 'ok' | 'small' | 'too small' }[]
+  alignments: { edge: 'left' | 'centre' | 'right'; at: number; texts: string[] }[]
+  nearMisses: { a: string; b: string; edge: 'left' | 'centre' | 'right'; gap: number }[]
 }
 
 type RGB = [number, number, number]
@@ -197,9 +210,15 @@ export function measure(img: CanvasImageSource & { width: number; height: number
     emptySpaceShare: r2(Math.max(0, 1 - ink / total - transparent / total)),
     leftRightSymmetry: r2(Math.max(0, 1 - (mirror / total) * 4)),
   }
+  const zones = regionContrast(img)
+  if (zones.length) facts.regions = zones
   if (ink) {
     facts.weightCenter = { x: r2(sx / ink / w), y: r2(sy / ink / h) }
     facts.contentBox = { left: r2(minX / w), top: r2(minY / h), right: r2((w - 1 - maxX) / w), bottom: r2((h - 1 - maxY) / h) }
+    facts.marginBalance = {
+      horizontal: r2(Math.abs(facts.contentBox.left - facts.contentBox.right)),
+      vertical: r2(Math.abs(facts.contentBox.top - facts.contentBox.bottom)),
+    }
   }
   return facts
 }
@@ -236,3 +255,100 @@ export const toBlob = (c: HTMLCanvasElement) =>
   new Promise<Blob>((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('canvas'))), 'image/png'))
 
 export const toBase64 = (c: HTMLCanvasElement) => c.toDataURL('image/png').split(',')[1]
+
+/**
+ * The picture as Claude will receive it: PNG when small (sharp text and flat colours), otherwise JPEG, lowered until
+ * it fits Anthropic's 5 MB per image (with a margin: base64 adds a third).
+ */
+export async function forClaude(c: HTMLCanvasElement): Promise<{ media_type: 'image/png' | 'image/jpeg'; data: string; blob: Blob }> {
+  const LIMIT = 3_600_000 // bytes before base64 (~4.8 MB once encoded)
+  const png = await toBlob(c)
+  if (png.size <= LIMIT) return { media_type: 'image/png', data: c.toDataURL('image/png').split(',')[1], blob: png }
+  // JPEG has no transparency: put the design on white first
+  let src = c
+  for (const [side, quality] of [[0, 0.9], [0, 0.8], [1280, 0.8], [1024, 0.75], [800, 0.7]] as const) {
+    if (side) src = scaled(c, side, '#ffffff')
+    else if (src === c) src = scaled(c, Math.max(c.width, c.height), '#ffffff')
+    const jpg = await new Promise<Blob>((resolve, reject) => src.toBlob((b) => (b ? resolve(b) : reject(new Error('canvas'))), 'image/jpeg', quality))
+    if (jpg.size <= LIMIT) return { media_type: 'image/jpeg', data: src.toDataURL('image/jpeg', quality).split(',')[1], blob: jpg }
+  }
+  throw new Error('image too large')
+}
+
+const ZONE_ROWS = ['haut', 'milieu-haut', 'milieu-bas', 'bas']
+const ZONE_COLS = ['gauche', 'centre-gauche', 'centre-droit', 'droite']
+
+/**
+ * For each cell of a 4×4 grid: its own background (most common colour) and the colour that stands out most from it
+ * (≥ 1.5 % of the cell, the likely text or icon), with their WCAG ratio. Weakest cells first.
+ */
+function regionContrast(img: CanvasImageSource & { width: number; height: number }) {
+  const c = scaled(img, 400, '#ffffff')
+  const { width: w, height: h } = c
+  const px = c.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, w, h).data
+  const out: NonNullable<Facts['regions']> = []
+  for (let r = 0; r < 4; r++)
+    for (let k = 0; k < 4; k++) {
+      const x0 = Math.floor((k * w) / 4), x1 = Math.floor(((k + 1) * w) / 4)
+      const y0 = Math.floor((r * h) / 4), y1 = Math.floor(((r + 1) * h) / 4)
+      const buckets = new Map<number, { n: number; s: [number, number, number] }>()
+      let total = 0
+      for (let y = y0; y < y1; y++)
+        for (let x = x0; x < x1; x++) {
+          const i = (y * w + x) * 4
+          const key = ((px[i] >> 4) << 8) | ((px[i + 1] >> 4) << 4) | (px[i + 2] >> 4)
+          const b = buckets.get(key) || { n: 0, s: [0, 0, 0] }
+          b.n++
+          b.s[0] += px[i]
+          b.s[1] += px[i + 1]
+          b.s[2] += px[i + 2]
+          buckets.set(key, b)
+          total++
+        }
+      const list = [...buckets.values()].map((b) => ({ share: b.n / total, c: b.s.map((v) => v / b.n / 255) as RGB })).sort((a, b) => b.share - a.share)
+      const bg = list[0]
+      if (!bg || bg.share < 0.25) continue // busy photo area: no single background to judge against
+      let best: { c: RGB; share: number; ratio: number } | null = null
+      for (const it of list.slice(1)) {
+        if (it.share < 0.015 || dist(it.c, bg.c) < 0.25) continue
+        const ratio = contrast(it.c, bg.c)
+        if (!best || ratio > best.ratio) best = { ...it, ratio }
+      }
+      if (!best) continue
+      out.push({ zone: `${ZONE_ROWS[r]} ${ZONE_COLS[k]}`, background: hex(bg.c), ink: hex(best.c), inkShare: r2(best.share), ratio: r2(best.ratio), wcag: wcag(best.ratio) })
+    }
+  return out.sort((a, b) => a.ratio - b.ratio).slice(0, 8)
+}
+
+/**
+ * Sizes and alignments from the text blocks Claude located (boxes as shares of the image): line height once the design
+ * is shown full width on a phone, shared edges, and edges that almost line up (likely a mistake).
+ */
+export function checkText(blocks: TextBlock[], aspect: number, phoneWidth = 390): TextCheck {
+  const shownHeight = phoneWidth / aspect
+  const sizes = blocks.map((b) => {
+    const linePx = Math.round((b.h / Math.max(1, b.lines)) * shownHeight * 10) / 10
+    const min = /^(headline|logo)/i.test(b.role) ? 18 : 13
+    return { text: b.text.slice(0, 60), role: b.role, linePx, verdict: (linePx >= min ? 'ok' : linePx >= min * 0.75 ? 'small' : 'too small') as 'ok' | 'small' | 'too small' }
+  })
+  const edgeOf = (b: TextBlock, e: 'left' | 'centre' | 'right') => (e === 'left' ? b.x : e === 'right' ? b.x + b.w : b.x + b.w / 2)
+  const alignments: TextCheck['alignments'] = []
+  const nearMisses: TextCheck['nearMisses'] = []
+  for (const e of ['left', 'centre', 'right'] as const) {
+    const used = new Set<number>()
+    blocks.forEach((b, i) => {
+      if (used.has(i)) return
+      const group = blocks.map((o, j) => [o, j] as const).filter(([o]) => Math.abs(edgeOf(o, e) - edgeOf(b, e)) <= 0.008)
+      if (group.length >= 2) {
+        group.forEach(([, j]) => used.add(j))
+        alignments.push({ edge: e, at: r2(edgeOf(b, e)), texts: group.map(([o]) => o.text.slice(0, 30)) })
+      }
+    })
+    for (let i = 0; i < blocks.length; i++)
+      for (let j = i + 1; j < blocks.length; j++) {
+        const gap = Math.abs(edgeOf(blocks[i], e) - edgeOf(blocks[j], e))
+        if (gap > 0.008 && gap <= 0.025) nearMisses.push({ a: blocks[i].text.slice(0, 30), b: blocks[j].text.slice(0, 30), edge: e, gap: r2(gap) })
+      }
+  }
+  return { phoneWidth, sizes, alignments: alignments.filter((a) => a.texts.length >= 2), nearMisses: nearMisses.slice(0, 6) }
+}

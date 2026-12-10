@@ -1,8 +1,8 @@
 // Design review: same method as the desktop app. Measure first, fixed rubric with anchors, every point backed by
 // something visible or measured, structured JSON output, score computed here (mean of criteria × 2).
 import Anthropic from '@anthropic-ai/sdk'
-import { client, MODELS } from './claude'
-import { loadImage, measure, scaled, toBase64, toBlob, type Facts } from './analyze'
+import { client, FALLBACK, MODELS } from './claude'
+import { checkText, forClaude, loadImage, measure, scaled, toBase64, type Facts, type TextBlock, type TextCheck } from './analyze'
 import type { Lang } from './i18n'
 
 export const CRITERIA = [
@@ -26,7 +26,18 @@ export type CritiqueReport = {
   purposeAssumed: string
   criteria: { name: (typeof CRITERIA)[number]; score: number; evidence: string; comment: string }[]
   strengths: { point: string; evidence: string }[]
-  issues: { priority: 'high' | 'medium' | 'low'; problem: string; where: string; why: string; fix: string }[]
+  issues: {
+    priority: 'high' | 'medium' | 'low'
+    problem: string
+    where: string
+    why: string
+    fix: string
+    /** the exact values to change, e.g. colour #9A9A9A → #3D3D3D, size 14 px → 18 px (older reports: absent) */
+    fixValues?: { property: string; from: string; to: string }[]
+  }[]
+  /** text located by Claude (boxes as shares of the image); sizes and alignments computed by the app */
+  textBlocks?: TextBlock[]
+  textCheck?: TextCheck
   verdict: string
   summary: string
   uncertain: string[]
@@ -69,6 +80,24 @@ const SCHEMA = obj({
       where: { type: 'string', description: 'location in the design' },
       why: { type: 'string', description: 'design principle or measurement behind it' },
       fix: { type: 'string', description: 'concrete change: sizes, hex colours, spacing, positions' },
+      fixValues: {
+        type: 'array',
+        description: 'each value to change: current value and the value to use (hex colours, px, %, pt, ratios, positions). Empty if the fix is not a value.',
+        items: obj({ property: str, from: str, to: str }),
+      },
+    }),
+  },
+  textBlocks: {
+    type: 'array',
+    description: 'every distinct block of text in the design, top to bottom (max 12); empty if there is no text',
+    items: obj({
+      text: { type: 'string', description: 'the text as read (first words if long)' },
+      role: { type: 'string', enum: ['headline', 'subtitle', 'body', 'caption', 'button / call to action', 'logo / brand', 'label', 'other'] },
+      x: { type: 'number', description: 'left edge of the block, share of the image width (0–1)' },
+      y: { type: 'number', description: 'top edge, share of the image height (0–1)' },
+      w: { type: 'number', description: 'width, share of the image width' },
+      h: { type: 'number', description: 'height, share of the image height' },
+      lines: { type: 'integer', description: 'number of text lines in the block' },
     }),
   },
   verdict: str,
@@ -97,10 +126,15 @@ function system(lang: Lang) {
     '   Typography only if there is text. For logos also: Scalability (small sizes), Simplicity & memorability, Distinctiveness. For UI screens also: Usability.',
     '4. List strengths and issues. Each one must point to a specific visible element or a measured number. Order issues by impact.',
     '5. Each fix must be actionable: give sizes, ratios, hex colours, spacing or positions, not vague advice ("make it pop", "modernise it" are forbidden).',
+    '   Fill fixValues with every value to change, from the current value to the corrected one (e.g. "text colour" #9A9A9A → #3D3D3D, "headline size" ≈ 4 % of the height → 7 %, "left margin" 3 % → 8 %).',
+    '   When you correct a colour for contrast, pick a value that reaches the WCAG threshold against the measured background, in the same hue.',
+    '6. Locate every block of text in textBlocks as precisely as you can (box edges as shares of the image size). The app turns them into real sizes on a phone and checks alignments, so tight boxes matter.',
     '',
     'Facts and honesty:',
     '- The app measured the image for you (JSON after the images). Use those numbers for colours, contrast, empty space, balance and format; never estimate a contrast ratio yourself.',
     '  contrastVsBackground gives the WCAG ratio of every visible colour (even small ones such as text) against the dominant background; contrastPairs compares the main colours with each other. Decide which colour is the text. Thresholds: 4.5:1 body text, 3:1 large text (≥ 24 px or 19 px bold) and graphics, 7:1 AAA.',
+    '  regions: contrast measured zone by zone (4×4 grid): the zone background and the colour that stands out most there (often text). Use it for text placed on photos, gradients or coloured areas, where the global palette misleads.',
+    '  marginBalance: difference between opposite margins (0 = balanced).',
     '  weightCenter: where the visual weight sits (0.5, 0.5 = centred; y grows downward). contentBox: margins between the content and the edges, as a share of width/height. emptySpaceShare: share of the background colour. leftRightSymmetry: 1 = mirror-symmetric.',
     '  The second image is the same design at 64 px: use it to judge legibility and scalability at small sizes.',
     '- Name a typeface only if you are sure; otherwise describe it (e.g. "geometric sans-serif, similar to Futura").',
@@ -150,17 +184,19 @@ export async function critique(opts: {
 
   opts.onStatus('looking')
   try {
+    const sent = await forClaude(full)
     const msg = await client(opts.key)
-      .messages.stream({
-        model: MODELS.sonnet,
-        max_tokens: 16000,
+      .beta.messages.stream({
+        ...FALLBACK,
+        model: MODELS.opus,
+        max_tokens: 32000,
         system: system(opts.lang),
-        output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
+        output_config: { effort: 'high', format: { type: 'json_schema', schema: SCHEMA } },
         messages: [
           {
             role: 'user',
             content: [
-              { type: 'image', source: { type: 'base64', media_type: 'image/png', data: toBase64(full) } },
+              { type: 'image', source: { type: 'base64', media_type: sent.media_type, data: sent.data } },
               { type: 'image', source: { type: 'base64', media_type: 'image/png', data: toBase64(tiny) } },
               {
                 type: 'text',
@@ -178,7 +214,7 @@ export async function critique(opts: {
       })
       .finalMessage()
     if (msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') return { ok: false, error: 'failed', detail: msg.stop_reason }
-    const textBlock = msg.content.find((b): b is Anthropic.TextBlock => b.type === 'text')
+    const textBlock = msg.content.find((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
     const parsed = JSON.parse(textBlock?.text || '{}') as CritiqueReport
     if (!Array.isArray(parsed.criteria)) return { ok: false, error: 'failed', detail: 'bad shape' }
     const ok = new Set(FOR_KIND[parsed.kind] || BASE)
@@ -192,13 +228,16 @@ export async function critique(opts: {
       measured: facts,
       file: opts.fileName,
       context: opts.context,
-      model: MODELS.sonnet,
+      model: MODELS.opus,
       at: Date.now(),
     }
-    return { ok: true, report, image: await toBlob(full) }
+    const blocks = (parsed.textBlocks || []).filter((b) => b.w > 0 && b.h > 0 && b.x >= 0 && b.y >= 0 && b.x + b.w <= 1.02 && b.y + b.h <= 1.02)
+    if (blocks.length) report.textCheck = checkText(blocks, facts.aspect)
+    return { ok: true, report, image: sent.blob }
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return { ok: false, error: 'badKey' }
     if (e instanceof Anthropic.RateLimitError) return { ok: false, error: 'rateLimit' }
+    console.error('[critique]', e)
     return { ok: false, error: 'failed', detail: e instanceof Error ? e.message : String(e) }
   }
 }

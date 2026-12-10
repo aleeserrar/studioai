@@ -1,5 +1,6 @@
 'use client'
-// First run: three steps before the assistant opens. 1 avatar image, 2 Anthropic API key, 3 personalisation.
+// First run: three steps before the assistant opens. 1 Anthropic API key (required: the user's own key draws the
+// avatar and answers), 2 avatar, 3 personalisation.
 // New accounts are sent here by AppProvider until `profile.onboarded` is true.
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -10,8 +11,8 @@ import { AvatarEditor, field, KeyCard, ModelPicker, primary, btn } from '@/compo
 import { LANGS, t as strings, type Lang } from '@/lib/i18n'
 
 const STEPS = [
-  { title: 'Ton avatar', hint: 'Un avatar prêt, ta photo ou tes vidéos, détourées automatiquement.' },
-  { title: 'Ta clé API', hint: 'Elle permet à l’assistant de répondre. Sur cet appareil, ou dans ton compte si tu veux.' },
+  { title: 'Ta clé API', hint: 'Ta propre clé Claude : elle dessine ton avatar et fait répondre l’assistant.' },
+  { title: 'Ton avatar', hint: 'Dessiné par Claude, un avatar prêt, ta photo ou tes vidéos.' },
   { title: 'Personnalisation', hint: 'Le nom, la phrase d’accueil et la langue de ton assistant.' },
 ]
 
@@ -60,21 +61,14 @@ export default function Welcome() {
         })}
       </ol>
 
-      {step === 0 && <AvatarEditor onDone={() => setStep(1)} />}
+      {step === 0 && <KeyCard onDone={() => setStep(1)} />}
 
       {step === 1 && (
         <div className="space-y-3">
-          <KeyCard onDone={() => setStep(2)} />
-          <div className="flex items-center justify-between text-sm">
-            <button className="text-muted hover:text-ink" onClick={() => setStep(0)}>
-              ← Retour
-            </button>
-            {!key && (
-              <button className="text-muted underline hover:text-ink" onClick={() => setStep(2)}>
-                Je l’ajouterai plus tard (l’assistant ne pourra pas répondre d’ici là)
-              </button>
-            )}
-          </div>
+          {key ? <AvatarEditor onDone={() => setStep(2)} /> : <p className="text-sm text-high">Ajoute d’abord ta clé API.</p>}
+          <button className="text-sm text-muted hover:text-ink" onClick={() => setStep(0)}>
+            ← Retour
+          </button>
         </div>
       )}
 

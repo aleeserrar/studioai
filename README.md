@@ -2,9 +2,10 @@
 
 Live: https://studioai-indol.vercel.app
 
-StudioAI is the web platform built from the Alee desktop assistant. Before first use, every new user goes through three steps at `/welcome`: choose an avatar, add an Anthropic API key, and personalise the assistant. Each user then has:
+StudioAI is the web platform built from the Alee desktop assistant. Before first use, every new user goes through three steps at `/welcome`: add their own Anthropic API key (required), choose an avatar, and personalise the assistant. Each user then has:
 
 - **their own avatar**, picked one of three ways:
+  - a **character drawn by Claude** from a description, with the user's key (`src/lib/drawAvatar.ts`: Sonnet 5.5 writes an animated SVG in the house style; the SVG is cleaned against an allow-list before use and can be retouched);
   - a **ready-made character** (six SVG illustrations in `public/avatars`, drawn for StudioAI, with blinking eyes);
   - a **photo** whose background is removed in the browser (MediaPipe);
   - **videos**, as in the Alee desktop app: a looping clip at rest and an optional clip played while the assistant thinks or talks (15 s max each). `src/lib/videoAvatar.ts` cuts out every frame in the browser and records a "stacked" clip (colour on top, mask below); `src/components/AvatarVideo.tsx` plays it as a transparent animation with WebGL and cross-fades between the two clips.
@@ -55,3 +56,11 @@ This repository is connected to the Vercel project: every push to `main` deploys
 - Claude: each user pays with their own key. Haiku 5.5 is the cheapest default; Opus 5.5 and Fable 5.2 cost 40 to 80 times more per token. A design review uses Sonnet 5.5, about $0.05. Advise users to set a spending limit on their key.
 - Photos are cut out on the device. Only the final PNG is sent, to the user's private Supabase folder.
 - **Delete my account** removes the user's files, reports and profile.
+
+## Design reviews
+
+Opus 5.5 at high effort, structured JSON output, score computed by the app. Before the call the app measures the image
+(`src/lib/analyze.ts`): palette, WCAG contrast against the background and zone by zone (4×4 grid, for text on photos),
+margins and their balance, visual weight, symmetry. Claude locates every text block; the app turns the boxes into line
+heights on a 390 px phone and finds shared and almost-shared edges. Each issue carries the exact values to change
+(before → after). Pictures over ~3.6 MB are sent as JPEG so they stay under Anthropic's 5 MB per image.

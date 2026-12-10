@@ -247,7 +247,15 @@ export function Assistant() {
     setStatus(null)
     setBusy(false)
     if (!res.ok) {
-      setLines((l) => [...l, { kind: 'a', text: res.error === 'failed' || res.error === 'noImage' ? t.critFailed : errorText(res.error), error: true }])
+      const why =
+        res.error !== 'failed' || !res.detail
+          ? ''
+          : res.detail === 'refusal'
+            ? ' (refused by the model)'
+            : res.detail === 'max_tokens'
+              ? ' (answer too long)'
+              : ` (${res.detail.replace(/^\d{3}\s*/, '').slice(0, 140)})`
+      setLines((l) => [...l, { kind: 'a', text: res.error === 'failed' || res.error === 'noImage' ? t.critFailed + why : errorText(res.error), error: true }])
       react('oops')
       return
     }

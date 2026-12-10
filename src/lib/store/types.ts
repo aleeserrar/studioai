@@ -74,4 +74,4 @@ export interface Store {
 }
 
 /** File extension for an avatar blob (picture or recorded clip). */
-export const extOf = (b: Blob) => (b.type.includes('mp4') ? 'mp4' : b.type.includes('webm') ? 'webm' : 'png')
+export const extOf = (b: Blob) => (b.type.includes('mp4') ? 'mp4' : b.type.includes('webm') ? 'webm' : b.type.includes('svg') ? 'svg' : 'png')

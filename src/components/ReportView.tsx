@@ -38,6 +38,33 @@ const PRIO: Record<string, [string, string]> = {
 const wcagFr = (w: string) => (w === 'fails' ? 'insuffisant' : w === 'AA large text / graphics only' ? 'AA grand texte / graphisme' : w)
 const wcagCls = (w: string) => (w === 'AA' || w === 'AAA' ? 'text-mint' : w === 'fails' ? 'text-high' : 'text-med')
 const pct = (x?: number) => `${Math.round((x || 0) * 100)} %`
+const ROLE_FR: Record<string, string> = {
+  headline: 'Titre',
+  subtitle: 'Sous-titre',
+  body: 'Texte',
+  caption: 'Légende',
+  'button / call to action': 'Bouton',
+  'logo / brand': 'Logo',
+  label: 'Étiquette',
+  other: 'Autre',
+}
+const EDGE_FR = { left: 'à gauche', centre: 'au centre', right: 'à droite' } as const
+const SIZE_FR = { ok: 'lisible', small: 'petit', 'too small': 'trop petit' } as const
+const sizeCls = (v: string) => (v === 'ok' ? 'text-mint' : v === 'small' ? 'text-med' : 'text-high')
+const isHex = (v: string) => /^#[0-9a-f]{3,8}$/i.test(v.trim())
+
+/** "from → to" chip; colours get a swatch. */
+function Change({ property, from, to }: { property: string; from: string; to: string }) {
+  const sw = (v: string) => (isHex(v) ? <i className="inline-block h-3 w-3 rounded-sm border border-black/15 align-[-1px]" style={{ background: v.trim() }} /> : null)
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1 rounded-md border border-edge bg-white px-2 py-0.5 text-[12px]">
+      <span className="text-muted">{property} :</span>
+      {sw(from)}
+      <s className="text-muted">{from}</s>→{sw(to)}
+      <b>{to}</b>
+    </span>
+  )
+}
 
 export function toMarkdown(r: CritiqueReport) {
   const m = r.measured
@@ -49,12 +76,22 @@ export function toMarkdown(r: CritiqueReport) {
   L.push('## Mesures', '', `- Taille : ${m.pixels} · fond ${m.background} · espace vide ${pct(m.emptySpaceShare)}`)
   if (m.palette.length) L.push(`- Palette : ${m.palette.map((c) => `${c.hex} (${pct(c.share)})`).join(', ')}`)
   for (const c of m.contrastVsBackground.filter((x) => x.ratio >= 1.5)) L.push(`- Contraste ${c.color} sur ${m.background} : ${c.ratio}:1 (${wcagFr(c.wcag)})`)
+  for (const z of m.regions || []) L.push(`- Zone ${z.zone} : ${z.ink} sur ${z.background}, ${z.ratio}:1 (${wcagFr(z.wcag)})`)
+  if (r.textCheck) {
+    L.push('', `## Texte sur un téléphone (${r.textCheck.phoneWidth} px de large)`, '')
+    for (const t of r.textCheck.sizes) L.push(`- ${ROLE_FR[t.role] || t.role} « ${t.text} » : ligne ≈ ${t.linePx} px (${SIZE_FR[t.verdict]})`)
+    for (const a of r.textCheck.alignments) L.push(`- Alignés ${EDGE_FR[a.edge]} (${pct(a.at)}) : ${a.texts.join(' · ')}`)
+    for (const n of r.textCheck.nearMisses) L.push(`- Presque alignés ${EDGE_FR[n.edge]} (écart ${pct(n.gap)}) : « ${n.a} » et « ${n.b} »`)
+  }
   L.push('', '## Critères')
   for (const c of r.criteria) L.push(`- ${CRIT_FR[c.name] || c.name} : ${c.score}/5 — ${c.comment} (${c.evidence})`)
   L.push('', '## Points forts')
   for (const s of r.strengths) L.push(`- ${s.point} (${s.evidence})`)
   L.push('', '## À corriger, par priorité')
-  for (const i of r.issues) L.push(`- [${PRIO[i.priority]?.[0] || i.priority}] ${i.problem} — ${i.where}. Pourquoi : ${i.why}. Correction : ${i.fix}`)
+  for (const i of r.issues) {
+    L.push(`- [${PRIO[i.priority]?.[0] || i.priority}] ${i.problem} — ${i.where}. Pourquoi : ${i.why}. Correction : ${i.fix}`)
+    for (const v of i.fixValues || []) L.push(`  - ${v.property} : ${v.from} → ${v.to}`)
+  }
   if (r.uncertain.length) L.push('', '## Ce que je ne peux pas juger', ...r.uncertain.map((u) => `- ${u}`))
   L.push('', `_Note = moyenne des critères × 2 · ${r.model} · StudioAI_`)
   return L.join('\n') + '\n'
@@ -159,6 +196,10 @@ export function ReportView() {
                   } (${m.weightCenter.x} ; ${m.weightCenter.y})`,
                 ],
                 m.contentBox && ['Marges', `G ${pct(m.contentBox.left)} · D ${pct(m.contentBox.right)} · H ${pct(m.contentBox.top)} · B ${pct(m.contentBox.bottom)}`],
+                m.marginBalance && [
+                  'Équilibre des marges',
+                  `écart G/D ${pct(m.marginBalance.horizontal)} · H/B ${pct(m.marginBalance.vertical)}${m.marginBalance.horizontal > 0.05 ? ' (déséquilibré)' : ''}`,
+                ],
                 ['Symétrie G/D', String(m.leftRightSymmetry)],
                 ['Saturation moy.', pct(m.meanSaturation)],
               ].filter(Boolean) as [string, string][]
@@ -189,6 +230,28 @@ export function ReportView() {
                 ))}
             </tbody>
           </table>
+          {!!m.regions?.length && (
+            <>
+              <h2 className="mb-1 mt-4 text-[11px] font-semibold uppercase tracking-widest text-muted">Contraste par zone</h2>
+              <p className="mb-2 text-[11.5px] text-muted">Mesuré dans chaque zone (grille 4×4) : utile pour le texte posé sur une photo ou un dégradé. Zones les plus faibles d’abord.</p>
+              <table className="w-full text-xs">
+                <tbody>
+                  {m.regions.map((z) => (
+                    <tr key={z.zone} className="avoid-break border-b border-edge">
+                      <td className="py-1">
+                        <span className="rounded-md border border-black/10 px-1.5 font-semibold" style={{ background: z.background, color: z.ink }}>
+                          Aa
+                        </span>
+                      </td>
+                      <td>{z.zone}</td>
+                      <td>{z.ratio}:1</td>
+                      <td className={`font-semibold ${wcagCls(z.wcag)}`}>{wcagFr(z.wcag)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
         </aside>
 
         <article>
@@ -217,6 +280,43 @@ export function ReportView() {
               {r.context ? `Contexte donné : ${r.context}` : r.purposeAssumed ? `Objectif supposé : ${r.purposeAssumed}` : ''}
             </p>
           </Section>
+
+          {r.textCheck && r.textCheck.sizes.length > 0 && (
+            <Section title={`Texte sur un téléphone (${r.textCheck.phoneWidth} px de large)`}>
+              <p className="mb-2 text-[12.5px] text-muted">
+                Hauteur d’une ligne quand le visuel s’affiche en pleine largeur sur un téléphone, calculée à partir des blocs de texte repérés (estimation à ±15 %).
+                Conseillé : 13 px minimum pour le texte, 18 px pour un titre.
+              </p>
+              <table className="w-full text-[13px]">
+                <tbody>
+                  {r.textCheck.sizes.map((t, i) => (
+                    <tr key={i} className="avoid-break border-b border-dashed border-edge">
+                      <td className="py-1 pr-2 text-muted">{ROLE_FR[t.role] || t.role}</td>
+                      <td className="pr-2" dir="auto">
+                        « {t.text} »
+                      </td>
+                      <td className="whitespace-nowrap pr-2">≈ {t.linePx} px</td>
+                      <td className={`font-semibold ${sizeCls(t.verdict)}`}>{SIZE_FR[t.verdict]}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {(r.textCheck.alignments.length > 0 || r.textCheck.nearMisses.length > 0) && (
+                <ul className="mt-3 space-y-1 text-[13px]">
+                  {r.textCheck.alignments.map((a, i) => (
+                    <li key={`a${i}`}>
+                      <span className="text-mint">✓</span> Alignés {EDGE_FR[a.edge]} ({pct(a.at)}) : {a.texts.join(' · ')}
+                    </li>
+                  ))}
+                  {r.textCheck.nearMisses.map((n, i) => (
+                    <li key={`n${i}`}>
+                      <span className="text-med">⚠</span> Presque alignés {EDGE_FR[n.edge]} (écart {pct(n.gap)}) : « {n.a} » et « {n.b} » — à aligner exactement ?
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Section>
+          )}
 
           <Section title="Critères">
             {r.criteria.map((c) => (
@@ -264,6 +364,13 @@ export function ReportView() {
                 <div className="mt-2 rounded-md bg-mint/10 px-2.5 py-1.5">
                   <b className="text-mint">→ </b>
                   {i.fix}
+                  {!!i.fixValues?.length && (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {i.fixValues.map((v, j) => (
+                        <Change key={j} {...v} />
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             ))}

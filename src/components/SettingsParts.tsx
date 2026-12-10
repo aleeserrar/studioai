@@ -10,6 +10,7 @@ import { LANGS, t as strings, type Lang } from '@/lib/i18n'
 import { makeAvatar } from '@/lib/segment'
 import { PRESETS, presetOf, presetPath, presetUrl } from '@/lib/presets'
 import { isVideoPath, makeVideoAvatar, MAX_SECONDS, type VideoAvatar } from '@/lib/videoAvatar'
+import { drawAvatar } from '@/lib/drawAvatar'
 import type { AvatarStyle } from '@/lib/store'
 
 export const card = 'rounded-2xl border border-edge bg-white p-5'
@@ -20,13 +21,15 @@ export const primary = 'rounded-xl bg-mint px-3 py-2 text-sm font-semibold text-
 
 // ---------- avatar ----------
 
-type Tab = 'photo' | 'video' | 'preset'
+type Tab = 'draw' | 'photo' | 'video' | 'preset'
 type Preview =
   | { kind: 'photo'; url: string; png: Blob }
   | { kind: 'preset'; id: string }
   | { kind: 'video'; main: VideoAvatar; talk: VideoAvatar | null }
+  | { kind: 'drawn'; svg: string; url: string }
 
 const TABS: [Tab, string][] = [
+  ['draw', '🪄 Créer avec Claude'],
   ['preset', '✨ Avatars prêts'],
   ['photo', '📷 Photo'],
   ['video', '🎬 Vidéo'],
@@ -34,8 +37,17 @@ const TABS: [Tab, string][] = [
 
 /** With onDone (first-run steps), the main button saves and moves on, or just moves on when nothing changed. */
 export function AvatarEditor({ onDone }: { onDone?: () => void } = {}) {
-  const { profile, avatar, store, saveProfile, refreshAvatar } = useApp()
-  const [tab, setTab] = useState<Tab>(presetOf(profile.avatarPath) ? 'preset' : isVideoPath(profile.avatarPath) ? 'video' : 'photo')
+  const { profile, avatar, store, saveProfile, refreshAvatar, key } = useApp()
+  const [tab, setTab] = useState<Tab>(
+    presetOf(profile.avatarPath)
+      ? 'preset'
+      : isVideoPath(profile.avatarPath)
+        ? 'video'
+        : profile.avatarPath?.endsWith('.svg') || !profile.avatarPath
+          ? 'draw'
+          : 'photo',
+  )
+  const [prompt, setPrompt] = useState('')
   const [preview, setPreview] = useState<Preview | null>(null)
   const [source, setSource] = useState<HTMLImageElement | null>(null)
   const [removeBg, setRemoveBg] = useState(true)
@@ -47,9 +59,34 @@ export function AvatarEditor({ onDone }: { onDone?: () => void } = {}) {
 
   function show(next: Preview | null) {
     setPreview((old) => {
-      if (old?.kind === 'photo' && old.url !== (next as { url?: string } | null)?.url) URL.revokeObjectURL(old.url)
+      if ((old?.kind === 'photo' || old?.kind === 'drawn') && old.url !== (next as { url?: string } | null)?.url) URL.revokeObjectURL(old.url)
       return next
     })
+  }
+
+  // ---- drawn by Claude
+  async function draw(adjust: boolean) {
+    const description = prompt.trim()
+    if (!description) return setError('Décris ton avatar en quelques mots.')
+    if (!key) return setError('Ajoute d’abord ta clé API (Réglages → Clé API).')
+    setError('')
+    setBusy(adjust ? 'Claude retouche ton avatar…' : 'Claude dessine ton avatar… (20 à 60 s)')
+    const res = await drawAvatar({ key, description, previous: adjust && preview?.kind === 'drawn' ? preview.svg : undefined })
+    setBusy('')
+    if (!res.ok) {
+      return setError(
+        res.error === 'badKey'
+          ? 'Clé API refusée par Anthropic.'
+          : res.error === 'rateLimit'
+            ? 'Trop de demandes, réessaie dans un instant.'
+            : res.error === 'refused'
+              ? 'Claude ne peut pas dessiner cette demande. Décris un autre personnage.'
+              : `Le dessin n’a pas abouti (${res.detail || 'erreur'}). Réessaie.`,
+      )
+    }
+    const url = URL.createObjectURL(new Blob([res.svg], { type: 'image/svg+xml' }))
+    show({ kind: 'drawn', svg: res.svg, url })
+    setPrompt('')
   }
 
   // ---- photo
@@ -139,6 +176,9 @@ export function AvatarEditor({ onDone }: { onDone?: () => void } = {}) {
       } else if (preview?.kind === 'photo') {
         avatarPath = (await store.uploadAvatar(preview.png)).main
         talkPath = null
+      } else if (preview?.kind === 'drawn') {
+        avatarPath = (await store.uploadAvatar(new Blob([preview.svg], { type: 'image/svg+xml' }))).main
+        talkPath = null
       } else if (preview?.kind === 'video') {
         const up = await store.uploadAvatar(preview.main.blob, preview.talk?.blob)
         avatarPath = up.main
@@ -174,7 +214,7 @@ export function AvatarEditor({ onDone }: { onDone?: () => void } = {}) {
 
   const changed = !!preview || JSON.stringify(style) !== JSON.stringify(profile.avatar)
   const shown =
-    preview?.kind === 'photo'
+    preview?.kind === 'photo' || preview?.kind === 'drawn'
       ? { src: preview.url, kind: 'image' as const, talkSrc: null }
       : preview?.kind === 'preset'
         ? { src: presetUrl(preview.id), kind: 'image' as const, talkSrc: null }
@@ -199,7 +239,7 @@ export function AvatarEditor({ onDone }: { onDone?: () => void } = {}) {
       <div className="space-y-4">
         <div>
           <h2 className={label}>Avatar</h2>
-          <div role="tablist" className="mt-2 inline-flex rounded-xl border border-edge bg-paper p-1 text-sm">
+          <div role="tablist" className="mt-2 inline-flex flex-wrap rounded-xl border border-edge bg-paper p-1 text-sm">
             {TABS.map(([id, text]) => (
               <button
                 key={id}
@@ -213,6 +253,36 @@ export function AvatarEditor({ onDone }: { onDone?: () => void } = {}) {
             ))}
           </div>
         </div>
+
+        {tab === 'draw' && (
+          <div className="space-y-2">
+            <p className="text-sm text-muted">
+              Décris ton personnage : Claude le dessine pour toi, animé (il cligne des yeux et bouge avec l’assistant). Avec ta clé API, environ 0,05 $ par
+              dessin.
+            </p>
+            <textarea
+              className={`${field} min-h-[72px] text-sm`}
+              maxLength={600}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder={
+                preview?.kind === 'drawn'
+                  ? 'Ce qu’il faut changer : « cheveux plus courts », « veste bleue », « ajoute des lunettes »…'
+                  : 'Ex. : un jeune architecte marocain, chemise blanche, lunettes rondes, tient un rouleau de plans'
+              }
+            />
+            <div className="flex flex-wrap gap-2">
+              <button className={primary} disabled={!!busy || !prompt.trim()} onClick={() => draw(false)}>
+                🪄 {preview?.kind === 'drawn' ? 'Dessiner un nouveau' : 'Dessiner mon avatar'}
+              </button>
+              {preview?.kind === 'drawn' && (
+                <button className={btn} disabled={!!busy || !prompt.trim()} onClick={() => draw(true)}>
+                  ✏️ Retoucher celui-ci
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {tab === 'preset' && (
           <div>
@@ -451,7 +521,7 @@ export function AssistantCard() {
           <ModelPicker value={profile.model} onChange={(model) => save({ model })} />
         </div>
       </div>
-      <p className="text-xs text-muted">Prix Anthropic par million de jetons (entrée / sortie), payés avec ta propre clé. Le bouton 🧠 passe une question au modèle du dessus. Les avis design utilisent Sonnet 5.5.</p>
+      <p className="text-xs text-muted">Prix Anthropic par million de jetons (entrée / sortie), payés avec ta propre clé. Le bouton 🧠 passe une question au modèle du dessus. Les avis design utilisent Opus 5.5 (analyse approfondie, environ 0,10 $ par avis) ; les dessins d’avatar, Sonnet 5.5.</p>
     </section>
   )
 }
@@ -601,7 +671,7 @@ export function KeyCard({ onDone }: { onDone?: () => void } = {}) {
           Continuer avec la clé enregistrée →
         </button>
       )}
-      <p className="text-xs text-muted">Coût indicatif : ~0,002 $ par message (Haiku), ~0,05 $ par avis design (Sonnet).</p>
+      <p className="text-xs text-muted">Coût indicatif : ~0,002 $ par message (Haiku), ~0,05 $ par dessin d’avatar, ~0,10 $ par avis design (Opus).</p>
     </section>
   )
 }

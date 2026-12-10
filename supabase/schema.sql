@@ -40,8 +40,8 @@ grant select, insert, update, delete on public.profiles, public.reports to authe
 -- Private buckets; files live under "<user id>/…"
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values
-  ('avatars', 'avatars', false, 26214400, array['image/png', 'video/webm', 'video/mp4']),
-  ('designs', 'designs', false, 10485760, array['image/png'])
+  ('avatars', 'avatars', false, 26214400, array['image/png', 'image/svg+xml', 'video/webm', 'video/mp4']),
+  ('designs', 'designs', false, 10485760, array['image/png', 'image/jpeg'])
 on conflict (id) do update set file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
 
 drop policy if exists "alee files: own folder read" on storage.objects;

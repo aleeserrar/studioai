@@ -166,8 +166,9 @@ export function supabaseStore(url: string, anonKey: string): Store {
     async saveReport(report: CritiqueReport, image: Blob) {
       const id = await uid()
       const reportId = crypto.randomUUID()
-      const imagePath = `${id}/${reportId}.png`
-      const up = await sb.storage.from('designs').upload(imagePath, image, { contentType: 'image/png' })
+      const jpeg = image.type === 'image/jpeg'
+      const imagePath = `${id}/${reportId}.${jpeg ? 'jpg' : 'png'}`
+      const up = await sb.storage.from('designs').upload(imagePath, image, { contentType: jpeg ? 'image/jpeg' : 'image/png' })
       const { error } = await sb.from('reports').insert({
         id: reportId,
         user_id: id,
