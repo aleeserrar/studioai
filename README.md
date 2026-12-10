@@ -1,5 +1,7 @@
 # StudioAI
 
+Live: https://studioai-indol.vercel.app
+
 StudioAI is the web platform built from the Alee desktop assistant. Before first use, every new user goes through three steps at `/welcome`: import an avatar picture, add an Anthropic API key, and personalise the assistant. Each user then has:
 
 - **their own avatar**: a photo whose background is removed in the browser (MediaPipe), with a size, a mirror option and an animation (calm, lively, still). The animation reacts while it listens, thinks, talks, succeeds or fails.
@@ -31,6 +33,9 @@ To try the interface without an Anthropic key, start it with `NEXT_PUBLIC_ALEE_M
 5. Optional: for real traffic, set up your own SMTP in **Authentication → SMTP**. Supabase's built-in sender is limited to a few e-mails per hour.
 
 ## Deploy on Vercel
+
+This repository is connected to the Vercel project: every push to `main` deploys the site.
+
 
 1. Push this folder to a GitHub repository.
 2. In Vercel, choose **Add New → Project**, then import the repository.
