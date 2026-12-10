@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "alee-web",
+      "runtimeExecutable": "/bin/zsh",
+      "runtimeArgs": ["-c", "PATH=$HOME/.local/node/bin:$PATH NEXT_PUBLIC_ALEE_MOCK=1 npx next dev -p 3456"],
+      "port": 3456
+    }
+  ]
+}

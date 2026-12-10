@@ -1,0 +1,210 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-ink: #2a1d14;
+  --color-muted: #8a6f5c;
+  --color-paper: #fffaf2;
+  --color-edge: #e9dcc8;
+  --color-mint: #2f7d5b;
+  --color-mint-dark: #256548;
+  --color-high: #b3261e;
+  --color-med: #b26a00;
+  --color-low: #5b6b7a;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+}
+
+html,
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+/* ---------- avatar animation (any picture: breathing, sway, reactions) ---------- */
+.avatar {
+  --amp: 1;
+  transform-origin: 50% 100%;
+  will-change: transform;
+}
+.avatar[data-motion='lively'] {
+  --amp: 1.8;
+}
+.avatar-body {
+  transform-origin: 50% 100%;
+  transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.avatar[data-motion='calm'] .avatar-body,
+.avatar[data-motion='lively'] .avatar-body {
+  animation: av-breathe 4.2s ease-in-out infinite;
+}
+.avatar[data-state='hover'] .avatar-body {
+  animation: av-hover 3s ease-in-out infinite;
+}
+.avatar[data-state='thinking'] .avatar-body {
+  animation: av-think 1.8s ease-in-out infinite;
+}
+.avatar[data-state='talking'] .avatar-body {
+  animation: av-talk 0.62s ease-in-out infinite;
+}
+.avatar[data-state='happy'] .avatar-body {
+  animation: av-hop 0.7s cubic-bezier(0.3, 1.6, 0.5, 1) 1;
+}
+.avatar[data-state='oops'] .avatar-body {
+  animation: av-shake 0.5s ease-in-out 1;
+}
+.avatar[data-motion='still'] .avatar-body {
+  animation: none !important;
+}
+.avatar-shadow {
+  transition: transform 0.45s, opacity 0.45s;
+}
+.avatar[data-state='hover'] .avatar-shadow,
+.avatar[data-state='happy'] .avatar-shadow {
+  transform: scaleX(0.9);
+  opacity: 0.7;
+}
+
+@keyframes av-breathe {
+  0%,
+  100% {
+    transform: scale(1, 1) rotate(0deg);
+  }
+  50% {
+    transform: scale(calc(1 + 0.006 * var(--amp)), calc(1 + 0.012 * var(--amp))) rotate(calc(0.5deg * var(--amp)));
+  }
+}
+@keyframes av-hover {
+  0%,
+  100% {
+    transform: translateY(calc(-8px * var(--amp))) rotate(calc(-1.2deg * var(--amp))) scale(1.015);
+  }
+  50% {
+    transform: translateY(calc(-11px * var(--amp))) rotate(calc(-0.4deg * var(--amp))) scale(1.02);
+  }
+}
+@keyframes av-think {
+  0%,
+  100% {
+    transform: translateY(0) rotate(calc(-1.5deg * var(--amp)));
+  }
+  50% {
+    transform: translateY(calc(-5px * var(--amp))) rotate(calc(1.5deg * var(--amp)));
+  }
+}
+@keyframes av-talk {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  50% {
+    transform: translateY(calc(-3px * var(--amp))) scale(1.004, 1.012);
+  }
+}
+@keyframes av-hop {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  25% {
+    transform: translateY(2px) scale(1.03, 0.96);
+  }
+  55% {
+    transform: translateY(-22px) scale(0.98, 1.03);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+@keyframes av-shake {
+  0%,
+  100% {
+    transform: translateX(0) rotate(0);
+  }
+  20% {
+    transform: translateX(-7px) rotate(-2deg);
+  }
+  40% {
+    transform: translateX(6px) rotate(2deg);
+  }
+  60% {
+    transform: translateX(-4px) rotate(-1deg);
+  }
+  80% {
+    transform: translateX(3px) rotate(1deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .avatar .avatar-body {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.dots::after {
+  content: '';
+  animation: dots 1.2s steps(4, end) infinite;
+}
+@keyframes dots {
+  0% {
+    content: '';
+  }
+  25% {
+    content: '.';
+  }
+  50% {
+    content: '..';
+  }
+  75% {
+    content: '...';
+  }
+}
+
+/* ---------- report: PDF export ---------- */
+.print-only {
+  display: none;
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+  html,
+  body {
+    background: #fff !important;
+    font-size: 11.5px;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block;
+  }
+  .report-grid {
+    display: flex !important;
+    flex-direction: column;
+  }
+  .report-grid > article {
+    display: contents;
+  }
+  .report-top {
+    order: 0;
+  }
+  .report-grid > aside {
+    order: 1;
+    position: static !important;
+    display: grid !important;
+    grid-template-columns: 46% 1fr;
+    gap: 0 22px;
+  }
+  .report-grid > aside > img {
+    grid-row: span 7;
+    max-height: 330px;
+  }
+  .report-grid > article > section {
+    order: 2;
+  }
+  .report-grid > article > footer {
+    order: 3;
+  }
+  .avoid-break {
+    break-inside: avoid;
+  }
+}

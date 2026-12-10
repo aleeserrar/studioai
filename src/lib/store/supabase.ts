@@ -1,0 +1,165 @@
+// Accounts: Supabase Auth (email link or code), Postgres (profiles, reports) and Storage (avatar, design images).
+// Every row and file is protected by row level security (supabase/schema.sql): a user only reaches their own.
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import type { CritiqueReport } from '../critique'
+import { DEFAULT_PROFILE, type Profile, type ReportMeta, type Store, type StoredReport, type User } from './types'
+
+type ProfileRow = {
+  id: string
+  assistant_name: string | null
+  greeting: string | null
+  language: string | null
+  model: string | null
+  avatar_path: string | null
+  avatar: Partial<Profile['avatar']> | null
+  onboarded: boolean | null
+}
+
+const toUser = (u: { id: string; email?: string | null } | null | undefined): User | null => (u ? { id: u.id, email: u.email ?? null } : null)
+
+const urlCache = new Map<string, string>()
+
+export function supabaseStore(url: string, anonKey: string): Store {
+  const sb: SupabaseClient = createClient(url, anonKey, { auth: { persistSession: true, detectSessionInUrl: true, flowType: 'pkce' } })
+
+  async function uid() {
+    const { data } = await sb.auth.getSession()
+    const id = data.session?.user.id
+    if (!id) throw new Error('not signed in')
+    return id
+  }
+
+  async function blobUrl(bucket: string, path: string) {
+    const key = `${bucket}/${path}`
+    const hit = urlCache.get(key)
+    if (hit) return hit
+    const { data, error } = await sb.storage.from(bucket).download(path)
+    if (error || !data) return null
+    const u = URL.createObjectURL(data)
+    urlCache.set(key, u)
+    return u
+  }
+
+  return {
+    kind: 'supabase',
+    async getUser() {
+      const { data } = await sb.auth.getSession()
+      return toUser(data.session?.user)
+    },
+    onAuthChange(cb) {
+      const { data } = sb.auth.onAuthStateChange((_e, session) => cb(toUser(session?.user)))
+      return () => data.subscription.unsubscribe()
+    },
+    async sendLoginEmail(email, redirectTo) {
+      const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo, shouldCreateUser: true } })
+      if (error) throw error
+    },
+    async verifyCode(email, code) {
+      const { error } = await sb.auth.verifyOtp({ email, token: code, type: 'email' })
+      if (error) throw error
+    },
+    async signOut() {
+      await sb.auth.signOut()
+      urlCache.clear()
+    },
+
+    async getProfile() {
+      const id = await uid()
+      const { data } = await sb.from('profiles').select('*').eq('id', id).maybeSingle<ProfileRow>()
+      if (!data) return { ...DEFAULT_PROFILE }
+      return {
+        assistantName: data.assistant_name || DEFAULT_PROFILE.assistantName,
+        greeting: data.greeting || '',
+        language: (data.language as Profile['language']) || DEFAULT_PROFILE.language,
+        model: data.model === 'sonnet' ? 'sonnet' : 'haiku',
+        avatarPath: data.avatar_path,
+        avatar: { ...DEFAULT_PROFILE.avatar, ...(data.avatar || {}) },
+        onboarded: !!data.onboarded,
+      }
+    },
+    async saveProfile(patch) {
+      const id = await uid()
+      const next = { ...(await this.getProfile()), ...patch }
+      next.avatar = { ...next.avatar, ...(patch.avatar || {}) }
+      const { error } = await sb.from('profiles').upsert({
+        id,
+        assistant_name: next.assistantName,
+        greeting: next.greeting,
+        language: next.language,
+        model: next.model,
+        avatar_path: next.avatarPath,
+        avatar: next.avatar,
+        onboarded: next.onboarded,
+        updated_at: new Date().toISOString(),
+      })
+      if (error) throw error
+      return next
+    },
+    async uploadAvatar(png) {
+      const id = await uid()
+      const path = `${id}/avatar-${Date.now()}.png`
+      const { error } = await sb.storage.from('avatars').upload(path, png, { contentType: 'image/png', upsert: true })
+      if (error) throw error
+      // keep only the newest avatar file
+      const { data: files } = await sb.storage.from('avatars').list(id)
+      const old = (files || []).map((f) => `${id}/${f.name}`).filter((p) => p !== path)
+      if (old.length) await sb.storage.from('avatars').remove(old)
+      return path
+    },
+    async avatarUrl(path) {
+      if (!path) return '/alee.png'
+      return (await blobUrl('avatars', path)) || '/alee.png'
+    },
+
+    async listReports() {
+      const { data, error } = await sb.from('reports').select('id, file, score, created_at').order('created_at', { ascending: false }).limit(100)
+      if (error) throw error
+      return (data || []).map((r) => ({ id: r.id, file: r.file, score: r.score, createdAt: r.created_at }) as ReportMeta)
+    },
+    async saveReport(report: CritiqueReport, image: Blob) {
+      const id = await uid()
+      const reportId = crypto.randomUUID()
+      const imagePath = `${id}/${reportId}.png`
+      const up = await sb.storage.from('designs').upload(imagePath, image, { contentType: 'image/png' })
+      const { error } = await sb.from('reports').insert({
+        id: reportId,
+        user_id: id,
+        file: report.file,
+        score: report.score,
+        report,
+        image_path: up.error ? null : imagePath,
+      })
+      if (error) throw error
+      return reportId
+    },
+    async getReport(reportId): Promise<StoredReport | null> {
+      const { data } = await sb.from('reports').select('*').eq('id', reportId).maybeSingle()
+      if (!data) return null
+      return {
+        id: data.id,
+        file: data.file,
+        score: data.score,
+        createdAt: data.created_at,
+        report: data.report,
+        imageUrl: data.image_path ? await blobUrl('designs', data.image_path) : null,
+      }
+    },
+    async deleteReport(reportId) {
+      const { data } = await sb.from('reports').select('image_path').eq('id', reportId).maybeSingle()
+      if (data?.image_path) await sb.storage.from('designs').remove([data.image_path])
+      await sb.from('reports').delete().eq('id', reportId)
+    },
+    async deleteEverything() {
+      const id = await uid()
+      for (const bucket of ['avatars', 'designs']) {
+        const { data: files } = await sb.storage.from(bucket).list(id, { limit: 1000 })
+        if (files?.length) await sb.storage.from(bucket).remove(files.map((f) => `${id}/${f.name}`))
+      }
+      // rows go with the account (on delete cascade)
+      const { error } = await sb.rpc('delete_my_account')
+      if (error) throw error
+      await sb.auth.signOut()
+      urlCache.clear()
+    },
+  }
+}

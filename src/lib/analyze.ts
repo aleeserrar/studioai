@@ -1,0 +1,238 @@
+// Measured facts about a design, computed in the browser (same method as the desktop helper):
+// palette (median cut), WCAG contrast, empty space, visual weight, margins, symmetry, format.
+// Deterministic: the same image always gives the same numbers.
+
+export type Facts = {
+  pixels: string
+  aspect: number
+  nearestFormat: string
+  transparentShare: number
+  palette: { hex: string; share: number }[]
+  mainColorCount: number
+  background: string
+  contrastVsBackground: { color: string; share: number; ratio: number; wcag: string }[]
+  contrastPairs: { a: string; b: string; ratio: number; wcag: string }[]
+  meanLuminance: number
+  meanSaturation: number
+  contentShare: number
+  emptySpaceShare: number
+  weightCenter?: { x: number; y: number }
+  contentBox?: { left: number; top: number; right: number; bottom: number }
+  leftRightSymmetry: number
+}
+
+type RGB = [number, number, number]
+
+const r2 = (x: number) => Math.round(x * 100) / 100
+const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+const luminance = ([r, g, b]: RGB) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+export function contrast(a: RGB, b: RGB) {
+  const l1 = luminance(a)
+  const l2 = luminance(b)
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+}
+const wcag = (r: number) => (r >= 7 ? 'AAA' : r >= 4.5 ? 'AA' : r >= 3 ? 'AA large text / graphics only' : 'fails')
+const hex = (c: RGB) => '#' + c.map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('').toUpperCase()
+const dist = (a: RGB, b: RGB) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+function medianCut(pts: RGB[], n: number): RGB[][] {
+  const boxes: RGB[][] = [pts]
+  while (boxes.length < n) {
+    let bi = -1
+    let best = 0
+    let axis = 0
+    boxes.forEach((b, i) => {
+      if (b.length < 2) return
+      for (let a = 0; a < 3; a++) {
+        let mn = 1
+        let mx = 0
+        for (const p of b) {
+          if (p[a] < mn) mn = p[a]
+          if (p[a] > mx) mx = p[a]
+        }
+        const score = (mx - mn) * Math.sqrt(b.length)
+        if (score > best) {
+          best = score
+          bi = i
+          axis = a
+        }
+      }
+    })
+    if (bi < 0 || best < 0.02) break
+    const sorted = [...boxes[bi]].sort((p, q) => p[axis] - q[axis])
+    const mid = sorted.length >> 1
+    boxes[bi] = sorted.slice(0, mid)
+    boxes.push(sorted.slice(mid))
+  }
+  return boxes
+}
+
+/** Draws `src` with its long side at most `max` px; returns the canvas. */
+export function scaled(src: CanvasImageSource & { width: number; height: number }, max: number, background?: string) {
+  const s = Math.min(1, max / Math.max(src.width, src.height))
+  const c = document.createElement('canvas')
+  c.width = Math.max(1, Math.round(src.width * s))
+  c.height = Math.max(1, Math.round(src.height * s))
+  const x = c.getContext('2d', { willReadFrequently: true })!
+  if (background) {
+    x.fillStyle = background
+    x.fillRect(0, 0, c.width, c.height)
+  }
+  x.imageSmoothingQuality = 'high'
+  x.drawImage(src, 0, 0, c.width, c.height)
+  return c
+}
+
+export function measure(img: CanvasImageSource & { width: number; height: number }): Facts {
+  const c = scaled(img, 160)
+  const { width: w, height: h } = c
+  const px = c.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, w, h).data
+  const total = w * h
+  const opaque: RGB[] = []
+  let transparent = 0
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3] < 128) {
+      transparent++
+      continue
+    }
+    opaque.push([px[i] / 255, px[i + 1] / 255, px[i + 2] / 255]) // canvas data is not premultiplied
+  }
+
+  let palette: { c: RGB; share: number }[] = []
+  if (opaque.length) {
+    for (const b of medianCut(opaque, 20)) {
+      const m: RGB = [0, 1, 2].map((a) => b.reduce((s, p) => s + p[a], 0) / b.length) as RGB
+      palette.push({ c: m, share: b.length / total })
+    }
+    palette.sort((a, b) => b.share - a.share)
+    const merged: typeof palette = []
+    for (const p of palette) {
+      const j = merged.findIndex((m) => dist(m.c, p.c) < 0.09)
+      if (j >= 0) {
+        const s = merged[j].share + p.share
+        merged[j] = { c: [0, 1, 2].map((a) => (merged[j].c[a] * merged[j].share + p.c[a] * p.share) / s) as RGB, share: s }
+      } else merged.push(p)
+    }
+    palette = merged.sort((a, b) => b.share - a.share)
+  }
+  const main = palette.filter((p) => p.share >= 0.02)
+  const bg: RGB = palette[0]?.c ?? [1, 1, 1]
+
+  const pairs: Facts['contrastPairs'] = []
+  const top = main.slice(0, 5)
+  for (let i = 0; i < top.length; i++)
+    for (let j = i + 1; j < top.length; j++) {
+      const r = contrast(top[i].c, top[j].c)
+      pairs.push({ a: hex(top[i].c), b: hex(top[j].c), ratio: r2(r), wcag: wcag(r) })
+    }
+  const vsBg = palette
+    .slice(1)
+    .filter((p) => p.share >= 0.003)
+    .slice(0, 10)
+    .map((p) => {
+      const r = contrast(p.c, bg)
+      return { color: hex(p.c), share: r2(p.share), ratio: r2(r), wcag: wcag(r) }
+    })
+
+  let ink = 0
+  let sx = 0
+  let sy = 0
+  let minX = w
+  let minY = h
+  let maxX = 0
+  let maxY = 0
+  let lum = 0
+  let sat = 0
+  let n = 0
+  let mirror = 0
+  const manyTransparent = transparent > total / 10
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4
+      const j = (y * w + (w - 1 - x)) * 4
+      mirror += (Math.abs(px[i] - px[j]) + Math.abs(px[i + 1] - px[j + 1]) + Math.abs(px[i + 2] - px[j + 2])) / 255 / 3
+      if (px[i + 3] < 128) continue
+      const col: RGB = [px[i] / 255, px[i + 1] / 255, px[i + 2] / 255]
+      lum += luminance(col)
+      const mx = Math.max(...col)
+      sat += mx === 0 ? 0 : (mx - Math.min(...col)) / mx
+      n++
+      if (manyTransparent || dist(col, bg) > 0.12) {
+        ink++
+        sx += x
+        sy += y
+        minX = Math.min(minX, x)
+        maxX = Math.max(maxX, x)
+        minY = Math.min(minY, y)
+        maxY = Math.max(maxY, y)
+      }
+    }
+
+  const ratio = img.width / img.height
+  const formats: [string, number][] = [
+    ['1:1 square', 1],
+    ['4:5 portrait (Instagram)', 0.8],
+    ['9:16 story / phone', 0.5625],
+    ['16:9 landscape / slide', 16 / 9],
+    ['A-series portrait (A4, A3…)', 1 / Math.SQRT2],
+    ['A-series landscape', Math.SQRT2],
+    ['3:2', 1.5],
+    ['2:3', 2 / 3],
+    ['1.91:1 link preview (Open Graph)', 1.91],
+  ]
+  const nearest = formats.reduce((a, b) => (Math.abs(b[1] - ratio) < Math.abs(a[1] - ratio) ? b : a))
+  const facts: Facts = {
+    pixels: `${img.width}×${img.height}`,
+    aspect: r2(ratio),
+    nearestFormat: Math.abs(nearest[1] - ratio) / nearest[1] < 0.02 ? nearest[0] : 'none (custom ratio)',
+    transparentShare: r2(transparent / total),
+    palette: palette.slice(0, 10).map((p) => ({ hex: hex(p.c), share: r2(p.share) })),
+    mainColorCount: main.length,
+    background: hex(bg),
+    contrastVsBackground: vsBg,
+    contrastPairs: pairs,
+    meanLuminance: r2(n ? lum / n : 0),
+    meanSaturation: r2(n ? sat / n : 0),
+    contentShare: r2(ink / total),
+    emptySpaceShare: r2(Math.max(0, 1 - ink / total - transparent / total)),
+    leftRightSymmetry: r2(Math.max(0, 1 - (mirror / total) * 4)),
+  }
+  if (ink) {
+    facts.weightCenter = { x: r2(sx / ink / w), y: r2(sy / ink / h) }
+    facts.contentBox = { left: r2(minX / w), top: r2(minY / h), right: r2((w - 1 - maxX) / w), bottom: r2((h - 1 - maxY) / h) }
+  }
+  return facts
+}
+
+/** Loads a File/Blob (PNG, JPEG, WebP, GIF, SVG, AVIF…) as an image the canvas can read. */
+export async function loadImage(file: Blob): Promise<HTMLImageElement> {
+  const url = URL.createObjectURL(file)
+  try {
+    const img = new Image()
+    img.decoding = 'async'
+    img.src = url
+    await img.decode()
+    // SVG without width/height: give it a sensible size
+    if (!img.naturalWidth || !img.naturalHeight) {
+      img.width = 1000
+      img.height = 1000
+    } else {
+      img.width = img.naturalWidth
+      img.height = img.naturalHeight
+    }
+    // an SVG is drawn at its own (often tiny) size: redraw it large so details survive
+    if (file.type === 'image/svg+xml' && Math.max(img.width, img.height) < 1600) {
+      const k = 1600 / Math.max(img.width, img.height)
+      img.width = Math.round(img.width * k)
+      img.height = Math.round(img.height * k)
+    }
+    return img
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 30_000)
+  }
+}
+
+export const toBlob = (c: HTMLCanvasElement) =>
+  new Promise<Blob>((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('canvas'))), 'image/png'))
+
+export const toBase64 = (c: HTMLCanvasElement) => c.toDataURL('image/png').split(',')[1]
