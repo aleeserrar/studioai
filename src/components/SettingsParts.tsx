@@ -546,36 +546,25 @@ export function ModelPicker({ value, onChange }: { value: ModelId; onChange: (m:
 
 /** With onDone (first-run steps), a verified key moves on automatically. */
 export function KeyCard({ onDone }: { onDone?: () => void } = {}) {
-  const { key, setKey, keySynced, canSyncKey, setKeySynced } = useApp()
+  const { key, setKey, keyOnServer } = useApp()
   const [value, setValue] = useState('')
-  const [state, setState] = useState<'' | 'testing' | 'ok' | 'bad' | 'error'>('')
-  const [sync, setSync] = useState(keySynced)
-  const [syncNote, setSyncNote] = useState('')
+  const [state, setState] = useState<'' | 'testing' | 'ok' | 'bad' | 'error' | 'removed'>('')
 
-  useEffect(() => setValue(key), [key])
-  useEffect(() => setSync(keySynced), [keySynced])
+  // local mode shows the key itself in the field; with an account the browser only knows its last 4 characters
+  useEffect(() => setValue(keyOnServer ? '' : key), [key, keyOnServer])
 
-  async function toggleSync(on: boolean) {
-    setSync(on)
-    setSyncNote('')
-    if (!key) return // applied when the key is saved
-    try {
-      await setKeySynced(on)
-      setSyncNote(on ? 'Clé gardée dans ton compte ✓' : 'Clé retirée de ton compte (elle reste sur cet appareil).')
-    } catch {
-      setSync(!on)
-      setSyncNote('Impossible de mettre à jour ton compte (réseau ?).')
-    }
-  }
-
-  async function test(k: string) {
+  async function save(k: string) {
     setState('testing')
     try {
-      await client(k).models.retrieve(MODELS.haiku) // free call, checks the key
+      if (!keyOnServer) await client(k).models.retrieve(MODELS.haiku) // free call, checks the key
+      await setKey(k) // with an account, the server checks it with Anthropic before storing it
       setState('ok')
+      if (keyOnServer) setValue('')
       return true
     } catch (e) {
-      setState(e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError ? 'bad' : 'error')
+      const refused =
+        e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError || (e as { code?: string })?.code === 'invalid_key'
+      setState(refused ? 'bad' : 'error')
       return false
     }
   }
@@ -584,14 +573,16 @@ export function KeyCard({ onDone }: { onDone?: () => void } = {}) {
     <section id="key" className={`${card} space-y-3`}>
       <h2 className={label}>Clé API Anthropic</h2>
       <p className="text-sm text-muted">
-        Les réponses passent par ta propre clé, directement de ton navigateur vers Anthropic.{' '}
-        {keySynced ? (
+        {keyOnServer ? (
           <>
-            Elle est gardée <b>dans ton compte, chiffrée</b>, et revient toute seule sur tes autres appareils quand tu te connectes.
+            Ta propre clé paie tes réponses. Elle est gardée <b>chiffrée dans ton compte</b> (Supabase Vault) et{' '}
+            <b>ne revient jamais dans ton navigateur</b> : chaque appel passe par notre fonction serveur, qui l’ajoute. Personne ne
+            peut la réafficher, pas même toi : pour la changer, colles-en une nouvelle.
           </>
         ) : (
           <>
-            Elle est gardée <b>uniquement sur cet appareil</b> : à saisir à nouveau sur un autre appareil, sauf si tu la gardes dans ton compte.
+            Les réponses passent par ta propre clé, directement de ton navigateur vers Anthropic. Elle est gardée{' '}
+            <b>uniquement sur cet appareil</b>.
           </>
         )}{' '}
         Crée-la sur{' '}
@@ -600,13 +591,18 @@ export function KeyCard({ onDone }: { onDone?: () => void } = {}) {
         </a>{' '}
         et fixe-lui une limite de dépenses.
       </p>
+      {keyOnServer && key && (
+        <p className="text-sm">
+          🔐 Clé enregistrée : <span className="font-mono">{key}</span>
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         <input
           type="password"
           autoComplete="off"
           spellCheck={false}
           className={`${field} min-w-0 flex-1 font-mono text-sm`}
-          placeholder="sk-ant-…"
+          placeholder={keyOnServer && key ? 'Coller une nouvelle clé pour la remplacer' : 'sk-ant-…'}
           value={value}
           onChange={(e) => {
             setValue(e.target.value)
@@ -617,16 +613,7 @@ export function KeyCard({ onDone }: { onDone?: () => void } = {}) {
           className={primary}
           disabled={!value.trim() || state === 'testing'}
           onClick={async () => {
-            const k = value.trim()
-            if (await test(k)) {
-              try {
-                await setKey(k)
-                if (sync && !keySynced) await setKeySynced(true, k)
-              } catch {
-                setSyncNote('Clé enregistrée sur cet appareil, mais pas dans ton compte (réseau ?).')
-              }
-              if (onDone) setTimeout(onDone, 700)
-            }
+            if ((await save(value.trim())) && onDone) setTimeout(onDone, 700)
           }}
         >
           Vérifier et enregistrer
@@ -636,36 +623,26 @@ export function KeyCard({ onDone }: { onDone?: () => void } = {}) {
             className={btn}
             onClick={async () => {
               setValue('')
-              setState('')
-              await setKey('').catch(() => setSyncNote('Impossible de retirer la clé de ton compte (réseau ?).'))
+              try {
+                await setKey('')
+                setState('removed')
+              } catch {
+                setState('error')
+              }
             }}
           >
-            {keySynced ? 'Oublier la clé (partout)' : 'Oublier la clé'}
+            Supprimer la clé
           </button>
         )}
       </div>
       <p className="text-sm">
-        {state === 'testing' && <span className="text-muted">Vérification…</span>}
-        {state === 'ok' && <span className="text-mint">Clé valide, enregistrée {sync ? 'dans ton compte' : 'sur cet appareil'} ✓</span>}
+        {state === 'testing' && <span className="text-muted">Vérification auprès d’Anthropic…</span>}
+        {state === 'ok' && <span className="text-mint">Clé valide, enregistrée {keyOnServer ? 'dans ton compte, chiffrée' : 'sur cet appareil'} ✓</span>}
         {state === 'bad' && <span className="text-high">Clé refusée par Anthropic.</span>}
-        {state === 'error' && <span className="text-high">Impossible de vérifier la clé (réseau ?).</span>}
-        {!state && key && <span className="text-muted">Une clé est enregistrée {keySynced ? 'dans ton compte' : 'sur cet appareil'}.</span>}
+        {state === 'error' && <span className="text-high">Impossible de joindre le serveur (réseau ?). Réessaie.</span>}
+        {state === 'removed' && <span className="text-muted">Clé supprimée.</span>}
+        {!state && !keyOnServer && key && <span className="text-muted">Une clé est enregistrée sur cet appareil.</span>}
       </p>
-      {canSyncKey && (
-        <div className="rounded-xl bg-paper p-3 text-sm">
-          <label className="flex items-start gap-2">
-            <input type="checkbox" className="mt-1" checked={sync} onChange={(e) => toggleSync(e.target.checked)} />
-            <span>
-              <b>🔐 Garder ma clé dans mon compte</b> pour la retrouver sur tous mes appareils.
-              <span className="block text-xs text-muted">
-                Chiffrée dans le coffre-fort de la base (Supabase Vault), lisible seulement une fois connecté à ton compte. À la déconnexion, la
-                copie de cet appareil est effacée.
-              </span>
-            </span>
-          </label>
-          {syncNote && <p className="mt-1 text-xs text-mint">{syncNote}</p>}
-        </div>
-      )}
       {onDone && key && state !== 'testing' && (
         <button className={primary} onClick={onDone}>
           Continuer avec la clé enregistrée →

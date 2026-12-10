@@ -64,10 +64,19 @@ export interface Store {
   deleteReport(id: string): Promise<void>
 
   /**
-   * Optional (accounts only): the API key kept with the account, encrypted in Supabase Vault, to find it on every
-   * device. null when the user has not chosen to keep it there.
+   * Accounts only: the user's API key is kept on the server, encrypted in Supabase Vault, and never comes back to the
+   * browser. Claude calls go to `baseURL` (the "claude" Edge Function) with the session token; the function adds the key.
    */
-  accountKey?: { get(): Promise<string | null>; save(key: string | null): Promise<void> }
+  serverKey?: {
+    baseURL: string
+    /** the signed-in user's current session token */
+    token(): Promise<string | null>
+    /** "sk-ant-…abcd" when a key is saved, else null */
+    hint(): Promise<string | null>
+    /** checks the key with Anthropic, stores it and returns its hint; throws an Error with code "invalid_key" if refused */
+    save(key: string): Promise<string>
+    remove(): Promise<void>
+  }
 
   /** Deletes every report, the avatar, the profile and (Supabase) the account itself. */
   deleteEverything(): Promise<void>

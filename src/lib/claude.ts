@@ -1,6 +1,8 @@
-// Calls to Claude straight from the browser with the user's own API key (the calls never go through our servers).
+// Calls to Claude with the user's own API key. With an account the key stays on the server (Supabase Vault) and calls
+// go through the "claude" Edge Function, which adds it; in local mode (no account) the browser calls Anthropic directly.
 import Anthropic from '@anthropic-ai/sdk'
 import type { Lang } from './i18n'
+import type { Store } from './store/types'
 
 /** Every current Claude model a user can pick (each user pays with their own key). */
 export const MODELS = {
@@ -32,8 +34,29 @@ type Msg = Anthropic.Beta.Messages.BetaMessageParam
 type Block = Anthropic.Beta.Messages.BetaContentBlock
 export type { Msg as ChatMessage, Block as ChatBlock }
 
+let server: Store['serverKey'] | null = null
+/** Set once by AppProvider: with accounts, every call goes through the server, which holds the key. */
+export const setServerKey = (s: Store['serverKey'] | undefined) => {
+  server = s ?? null
+}
+
 export function client(key: string) {
   const mock = process.env.NEXT_PUBLIC_ALEE_MOCK === '1' && process.env.NODE_ENV === 'development'
+  if (server && !mock) {
+    const s = server
+    return new Anthropic({
+      apiKey: 'kept-on-the-server', // replaced below: the Edge Function adds the real key
+      baseURL: s.baseURL,
+      dangerouslyAllowBrowser: true,
+      maxRetries: 2,
+      fetch: async (url: RequestInfo | URL, init?: RequestInit) => {
+        const h = new Headers(init?.headers)
+        h.delete('x-api-key')
+        h.set('authorization', `Bearer ${await s.token()}`)
+        return fetch(url, { ...init, headers: h })
+      },
+    })
+  }
   return new Anthropic({
     apiKey: key,
     // The key belongs to the person using this page and stays in their browser: this is the intended setup.

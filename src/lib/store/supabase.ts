@@ -31,6 +31,23 @@ export function supabaseStore(url: string, anonKey: string): Store {
     return id
   }
 
+  async function token() {
+    const { data } = await sb.auth.getSession()
+    return data.session?.access_token ?? null
+  }
+
+  /** stores (or, with '', removes) the key through the Edge Function: the browser never reads it back */
+  async function sendKey(key: string): Promise<string | null> {
+    const res = await fetch(`${url}/functions/v1/claude/key`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${await token()}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ key }),
+    })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) throw Object.assign(new Error(j?.error?.message || `HTTP ${res.status}`), { code: j?.error?.type || 'error' })
+    return j.hint ?? null
+  }
+
   async function blobUrl(bucket: string, path: string) {
     const key = `${bucket}/${path}`
     const hit = urlCache.get(key)
@@ -91,15 +108,19 @@ export function supabaseStore(url: string, anonKey: string): Store {
       urlCache.clear()
     },
 
-    accountKey: {
-      async get() {
-        const { data, error } = await sb.rpc('get_my_api_key')
+    serverKey: {
+      baseURL: `${url}/functions/v1/claude`,
+      token,
+      async hint() {
+        const { data, error } = await sb.rpc('my_api_key_hint')
         if (error) throw error
         return (data as string | null) || null
       },
       async save(key) {
-        const { error } = await sb.rpc('save_my_api_key', { api_key: key || '' })
-        if (error) throw error
+        return (await sendKey(key)) as string
+      },
+      async remove() {
+        await sendKey('')
       },
     },
 

@@ -67,33 +67,42 @@ end $$;
 revoke all on function public.delete_my_account() from public, anon;
 grant execute on function public.delete_my_account() to authenticated;
 
--- Optional: the user's Anthropic API key kept with their account, encrypted at rest in Supabase Vault, so it follows
--- them to every device. Only these two functions touch it, and each one only reaches the signed-in user's own key.
-create or replace function public.save_my_api_key(api_key text) returns void
+-- The user's Anthropic API key lives only here, encrypted at rest in Supabase Vault. The browser never reads it back:
+-- every Claude call goes through the "claude" Edge Function (supabase/functions/claude), which runs with the service
+-- role and is the only caller of api_key_of / set_api_key_for. The browser can only get a hint (last 4 characters).
+drop function if exists public.get_my_api_key();
+drop function if exists public.save_my_api_key(text);
+
+create or replace function public.api_key_of(uid uuid) returns text
+language sql stable security definer set search_path = '' as $$
+  select decrypted_secret from vault.decrypted_secrets where name = 'studioai_key_' || uid;
+$$;
+
+create or replace function public.set_api_key_for(uid uuid, api_key text) returns void
 language plpgsql security definer set search_path = '' as $$
 declare
-  me uuid := auth.uid();
   sid uuid;
 begin
-  if me is null then raise exception 'not signed in'; end if;
-  select id into sid from vault.secrets where name = 'studioai_key_' || me;
+  select id into sid from vault.secrets where name = 'studioai_key_' || uid;
   if coalesce(api_key, '') = '' then
     delete from vault.secrets where id = sid;
   elsif length(api_key) > 300 or api_key !~ '^sk-ant-[A-Za-z0-9_-]{20,}$' then
     raise exception 'invalid key';
   elsif sid is null then
-    perform vault.create_secret(api_key, 'studioai_key_' || me, 'StudioAI: Anthropic API key of one user');
+    perform vault.create_secret(api_key, 'studioai_key_' || uid, 'StudioAI: Anthropic API key of one user');
   else
     perform vault.update_secret(sid, api_key);
   end if;
 end $$;
 
-create or replace function public.get_my_api_key() returns text
+create or replace function public.my_api_key_hint() returns text
 language sql stable security definer set search_path = '' as $$
-  select decrypted_secret from vault.decrypted_secrets where name = 'studioai_key_' || auth.uid();
+  select 'sk-ant-…' || right(decrypted_secret, 4) from vault.decrypted_secrets where name = 'studioai_key_' || auth.uid();
 $$;
 
-revoke all on function public.save_my_api_key(text) from public, anon;
-revoke all on function public.get_my_api_key() from public, anon;
-grant execute on function public.save_my_api_key(text) to authenticated;
-grant execute on function public.get_my_api_key() to authenticated;
+revoke all on function public.api_key_of(uuid) from public, anon, authenticated;
+revoke all on function public.set_api_key_for(uuid, text) from public, anon, authenticated;
+grant execute on function public.api_key_of(uuid) to service_role;
+grant execute on function public.set_api_key_for(uuid, text) to service_role;
+revoke all on function public.my_api_key_hint() from public, anon;
+grant execute on function public.my_api_key_hint() to authenticated;
