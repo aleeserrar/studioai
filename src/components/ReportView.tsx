@@ -32,10 +32,20 @@ const KIND_FR: Record<string, string> = {
   other: 'Autre',
 }
 const PRIO: Record<string, [string, string]> = {
-  high: ['Haute', 'bg-high border-l-high'],
-  medium: ['Moyenne', 'bg-med border-l-med'],
-  low: ['Basse', 'bg-low border-l-low'],
+  high: ['Critique', 'bg-high border-l-high'],
+  medium: ['Modéré', 'bg-med border-l-med'],
+  low: ['Mineur', 'bg-low border-l-low'],
 }
+const STAGE_FR: Record<string, string> = { exploration: 'Exploration', refinement: 'En affinage', final: 'Version finale' }
+const WCAG_FR: Record<string, string> = {
+  '1.4.1': 'Utilisation de la couleur',
+  '1.4.3': 'Contraste du texte',
+  '1.4.4': 'Taille du texte',
+  '1.4.11': 'Contraste des éléments graphiques',
+  '1.4.12': 'Espacement du texte',
+  '2.5.5': 'Taille des zones tactiles',
+}
+const wcagName = (c: string) => `WCAG ${c}${WCAG_FR[c] ? ` · ${WCAG_FR[c]}` : ''}`
 const wcagFr = (w: string) => (w === 'fails' ? 'insuffisant' : w === 'AA large text / graphics only' ? 'AA grand texte / graphisme' : w)
 const wcagCls = (w: string) => (w === 'AA' || w === 'AAA' ? 'text-ok' : w === 'fails' ? 'text-high' : 'text-med')
 const pct = (x?: number) => `${Math.round((x || 0) * 100)} %`
@@ -71,9 +81,22 @@ export function toMarkdown(r: CritiqueReport) {
   const m = r.measured
   const L: string[] = []
   L.push(`# Avis design — ${r.file}`, '', `**${r.score}/10** · ${KIND_FR[r.kind] || r.kind} · ${new Date(r.at).toLocaleString('fr-FR')}`, '', r.verdict, '')
+  if (r.issues.length) {
+    L.push('## Les priorités', '')
+    r.issues.slice(0, 3).forEach((i, k) => L.push(`${k + 1}. **${i.problem}** — ${i.fix}`))
+    L.push('')
+  }
   L.push('## Ce que je vois', '', r.seen, '')
   if (r.context) L.push(`Contexte donné : ${r.context}`, '')
   else if (r.purposeAssumed) L.push(`Objectif supposé : ${r.purposeAssumed}`, '')
+  if (r.stage) L.push(`Stade : ${STAGE_FR[r.stage] || r.stage}`, '')
+  const f = r.firstImpression
+  if (f) {
+    L.push('## Première impression (2 secondes)', '', `- L’œil va d’abord sur : ${f.eyeFirst}${f.correct ? ' (c’est le bon élément)' : ` — il devrait aller sur : ${f.shouldBe}`}`)
+    L.push(`- Objectif compris tout de suite : ${f.purposeClear ? 'oui' : 'non'}`, `- Ressenti : ${f.feeling}`)
+    if (r.readingOrder?.length) L.push(`- Ordre de lecture : ${r.readingOrder.join(' → ')}`)
+    L.push('')
+  }
   L.push('## Mesures', '', `- Taille : ${m.pixels} · fond ${m.background} · espace vide ${pct(m.emptySpaceShare)}`)
   if (m.palette.length) L.push(`- Palette : ${m.palette.map((c) => `${c.hex} (${pct(c.share)})`).join(', ')}`)
   for (const c of m.contrastVsBackground.filter((x) => x.ratio >= 1.5)) L.push(`- Contraste ${c.color} sur ${m.background} : ${c.ratio}:1 (${wcagFr(c.wcag)})`)
@@ -84,13 +107,19 @@ export function toMarkdown(r: CritiqueReport) {
     for (const a of r.textCheck.alignments) L.push(`- Alignés ${EDGE_FR[a.edge]} (${pct(a.at)}) : ${a.texts.join(' · ')}`)
     for (const n of r.textCheck.nearMisses) L.push(`- Presque alignés ${EDGE_FR[n.edge]} (écart ${pct(n.gap)}) : « ${n.a} » et « ${n.b} »`)
   }
+  if (r.textContrast?.length || r.targetCheck?.items.length) {
+    L.push('', '## Accessibilité (WCAG 2.1 AA)', '')
+    for (const c of r.textContrast || [])
+      L.push(`- Contraste « ${c.text} » : ${c.ink} sur ${c.background}, ${c.ratio}:1 (minimum ${c.required}:1) ${c.pass ? '✅' : '❌'}`)
+    for (const t of r.targetCheck?.items || []) L.push(`- Zone tactile « ${t.label} » : ${t.width} × ${t.height} px (minimum 44 × 44) ${t.verdict === 'ok' ? '✅' : '❌'}`)
+  }
   L.push('', '## Critères')
   for (const c of r.criteria) L.push(`- ${CRIT_FR[c.name] || c.name} : ${c.score}/5 — ${c.comment} (${c.evidence})`)
   L.push('', '## Points forts')
   for (const s of r.strengths) L.push(`- ${s.point} (${s.evidence})`)
   L.push('', '## À corriger, par priorité')
   for (const i of r.issues) {
-    L.push(`- [${PRIO[i.priority]?.[0] || i.priority}] ${i.problem} — ${i.where}. Pourquoi : ${i.why}. Correction : ${i.fix}`)
+    L.push(`- [${PRIO[i.priority]?.[0] || i.priority}${i.wcag ? ` · ${wcagName(i.wcag)}` : ''}] ${i.problem} — ${i.where}. Pourquoi : ${i.why}. Correction : ${i.fix}`)
     for (const v of i.fixValues || []) L.push(`  - ${v.property} : ${v.from} → ${v.to}`)
   }
   if (r.uncertain.length) L.push('', '## Ce que je ne peux pas juger', ...r.uncertain.map((u) => `- ${u}`))
@@ -280,10 +309,28 @@ export function ReportView() {
                 {r.verdict}
               </h1>
               <p className="mt-1.5 text-sm text-muted">
-                {KIND_FR[r.kind] || r.kind} · {r.file} · {new Date(r.at).toLocaleDateString('fr-FR', { dateStyle: 'medium' })}
+                {KIND_FR[r.kind] || r.kind}
+                {r.stage ? ` · ${STAGE_FR[r.stage] || r.stage}` : ''} · {r.file} · {new Date(r.at).toLocaleDateString('fr-FR', { dateStyle: 'medium' })}
               </p>
             </div>
           </div>
+
+          {r.issues.length > 0 && (
+            <section className="avoid-break mb-6">
+              <h2 className="mb-2 text-[13px] font-semibold text-ink">Les priorités</h2>
+              <ol className="space-y-2">
+                {r.issues.slice(0, 3).map((i, k) => (
+                  <li key={k} className="flex gap-3" dir="auto">
+                    <span className="tabular grid h-6 w-6 shrink-0 place-items-center rounded-full bg-mint text-[12px] font-semibold text-white">{k + 1}</span>
+                    <span>
+                      <b className="font-semibold">{i.problem}</b>
+                      <span className="block text-[13px] text-muted">{i.fix}</span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
 
           <Section title="Ce que je vois">
             <p dir="auto">{r.seen}</p>
@@ -291,6 +338,42 @@ export function ReportView() {
               {r.context ? `Contexte donné : ${r.context}` : r.purposeAssumed ? `Objectif supposé : ${r.purposeAssumed}` : ''}
             </p>
           </Section>
+
+          {r.firstImpression && (
+            <Section title="Première impression (2 secondes)">
+              <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-[14px] sm:grid-cols-[170px_1fr]">
+                <dt className="text-muted">L’œil va d’abord sur</dt>
+                <dd dir="auto">
+                  <Verdict ok={r.firstImpression.correct} />
+                  {r.firstImpression.eyeFirst}
+                  {!r.firstImpression.correct && <span className="block text-[13px] text-muted">Il devrait aller sur : {r.firstImpression.shouldBe}</span>}
+                </dd>
+                <dt className="text-muted">Objectif compris</dt>
+                <dd>
+                  <Verdict ok={r.firstImpression.purposeClear} />
+                  {r.firstImpression.purposeClear ? 'Oui, tout de suite' : 'Non, pas au premier coup d’œil'}
+                </dd>
+                <dt className="text-muted">Ressenti</dt>
+                <dd dir="auto">{r.firstImpression.feeling}</dd>
+                {!!r.readingOrder?.length && (
+                  <>
+                    <dt className="text-muted">Ordre de lecture</dt>
+                    <dd className="flex flex-wrap items-center gap-1.5" dir="auto">
+                      {r.readingOrder.map((e, k) => (
+                        <span key={k} className="inline-flex items-center gap-1.5">
+                          {k > 0 && <span className="text-muted">→</span>}
+                          <span className="rounded-md border border-edge bg-surface px-2 py-0.5 text-[13px]">
+                            <span className="tabular mr-1 text-muted">{k + 1}</span>
+                            {e}
+                          </span>
+                        </span>
+                      ))}
+                    </dd>
+                  </>
+                )}
+              </dl>
+            </Section>
+          )}
 
           {r.textCheck && r.textCheck.sizes.length > 0 && (
             <Section title={`Texte sur un téléphone (${r.textCheck.phoneWidth} px de large)`}>
@@ -325,6 +408,73 @@ export function ReportView() {
                     </li>
                   ))}
                 </ul>
+              )}
+            </Section>
+          )}
+
+          {(!!r.textContrast?.length || !!r.targetCheck?.items.length) && (
+            <Section title="Accessibilité (WCAG 2.1 AA)">
+              {!!r.textContrast?.length && (
+                <>
+                  <p className="mb-2 text-[12.5px] text-muted">
+                    Contraste mesuré dans chaque bloc de texte (critère 1.4.3) : 4,5:1 minimum, 3:1 pour un grand texte (24 px, ou 18,7 px en gras).
+                  </p>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-[13px]">
+                      <thead>
+                        <tr className="text-left text-[12px] text-muted">
+                          <th className="py-1 pr-2 font-medium">Texte</th>
+                          <th className="pr-2 font-medium">Couleurs</th>
+                          <th className="pr-2 font-medium">Ratio</th>
+                          <th className="pr-2 font-medium">Minimum</th>
+                          <th className="font-medium">Résultat</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {r.textContrast.map((c, k) => (
+                          <tr key={k} className="avoid-break border-t border-dashed border-edge">
+                            <td className="py-1.5 pr-2" dir="auto">
+                              <span className="text-muted">{ROLE_FR[c.role] || c.role}</span> « {c.text} »
+                            </td>
+                            <td className="whitespace-nowrap pr-2">
+                              <span className="mr-1.5 rounded-md border border-edge px-1.5 font-semibold" style={{ background: c.background, color: c.ink }}>
+                                Aa
+                              </span>
+                              <span className="text-[12px] text-muted">
+                                {c.ink} / {c.background}
+                              </span>
+                            </td>
+                            <td className="tabular whitespace-nowrap pr-2">{c.ratio}:1</td>
+                            <td className="tabular whitespace-nowrap pr-2 text-muted">{c.required}:1</td>
+                            <td className={`whitespace-nowrap font-semibold ${c.pass ? 'text-ok' : 'text-high'}`}>{c.pass ? 'conforme' : 'insuffisant'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+              {!!r.targetCheck?.items.length && (
+                <>
+                  <p className="mb-2 mt-4 text-[12.5px] text-muted">
+                    Zones tactiles (critère 2.5.5), à la taille d’affichage ({r.targetCheck.displayWidth} px de large) : 44 × 44 px minimum.
+                  </p>
+                  <table className="w-full text-[13px]">
+                    <tbody>
+                      {r.targetCheck.items.map((t, k) => (
+                        <tr key={k} className="avoid-break border-t border-dashed border-edge">
+                          <td className="py-1.5 pr-2" dir="auto">
+                            {t.label}
+                          </td>
+                          <td className="tabular whitespace-nowrap pr-2">
+                            {t.width} × {t.height} px
+                          </td>
+                          <td className={`whitespace-nowrap font-semibold ${sizeCls(t.verdict)}`}>{t.verdict === 'ok' ? 'conforme' : SIZE_FR[t.verdict]}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </>
               )}
             </Section>
           )}
@@ -370,6 +520,9 @@ export function ReportView() {
                   </span>
                   {i.problem}
                 </div>
+                {i.wcag && (
+                  <span className="mt-1.5 inline-block rounded-md border border-edge px-1.5 py-0.5 text-[11.5px] font-medium text-muted">{wcagName(i.wcag)}</span>
+                )}
                 <div className="mt-1 text-[12.5px] text-muted">{i.where}</div>
                 <div className="text-[12.5px] text-muted">Pourquoi : {i.why}</div>
                 <div className="mt-3 rounded-lg bg-accent-soft px-3 py-2">
@@ -403,6 +556,16 @@ export function ReportView() {
         </article>
       </div>
     </main>
+  )
+}
+
+function Verdict({ ok }: { ok: boolean }) {
+  return ok ? (
+    <Icon name="check" size={15} className="mr-1 inline align-[-3px] text-ok" label="oui" />
+  ) : (
+    <span className="mr-1 font-semibold text-high" aria-label="non">
+      !
+    </span>
   )
 }
 

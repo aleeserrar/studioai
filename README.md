@@ -73,3 +73,8 @@ Opus 5.5 at high effort, structured JSON output, score computed by the app. Befo
 margins and their balance, visual weight, symmetry. Claude locates every text block; the app turns the boxes into line
 heights on a 390 px phone and finds shared and almost-shared edges. Each issue carries the exact values to change
 (before → after). Pictures over ~3.6 MB are sent as JPEG so they stay under Anthropic's 5 MB per image.
+
+Method also follows the Anthropic design plugin (knowledge-work-plugins: design-critique and accessibility-review):
+design stage (exploration / refinement / final), first impression in 2 seconds and reading order, the 3 priorities at
+the top, WCAG 2.1 criterion on each accessibility issue, contrast measured inside each text block (1.4.3) and, for UI
+screens, touch targets measured against 44 × 44 px (2.5.5).

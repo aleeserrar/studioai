@@ -59,6 +59,10 @@ function fakeReport() {
     kind: 'social media post',
     seen: 'Mock : une image avec un titre et un fond coloré.',
     purposeAssumed: 'Mock : présenter un projet.',
+    stage: 'refinement',
+    firstImpression: { eyeFirst: 'le bloc bleu', shouldBe: 'le titre « Your dream home »', correct: false, purposeClear: true, feeling: 'calme, un peu vide' },
+    readingOrder: ['bloc bleu', 'titre', 'sous-titre', 'bouton'],
+    targets: [],
     criteria: [
       { name: 'Message & purpose', score: 4, evidence: 'Titre lisible en haut', comment: 'Le message est clair.' },
       { name: 'Visual hierarchy', score: 3, evidence: 'Deux niveaux de texte de taille proche', comment: 'Hiérarchie à renforcer.' },
@@ -75,8 +79,8 @@ function fakeReport() {
       { text: 'www.example.com', role: 'caption', x: 0.6, y: 0.93, w: 0.3, h: 0.015, lines: 1 },
     ],
     issues: [
-      { priority: 'low', problem: 'Marge basse un peu juste', where: 'bas', why: 'contentBox bottom 3 %', fix: 'Porter la marge basse à 48 px.', fixValues: [{ property: 'marge basse', from: '3 %', to: '6 %' }] },
-      { priority: 'high', problem: 'Texte gris peu lisible', where: 'sous-titre', why: '2.1:1 < 4.5:1', fix: 'Passer le sous-titre en #3A3A3A.', fixValues: [{ property: 'couleur du sous-titre', from: '#A0A0A0', to: '#3A3A3A' }, { property: 'taille du sous-titre', from: '12 px', to: '16 px' }] },
+      { priority: 'low', problem: 'Marge basse un peu juste', where: 'bas', why: 'contentBox bottom 3 %', fix: 'Porter la marge basse à 48 px.', fixValues: [{ property: 'marge basse', from: '3 %', to: '6 %' }], wcag: '' },
+      { priority: 'high', problem: 'Texte gris peu lisible', where: 'sous-titre', why: '2.1:1 < 4.5:1', fix: 'Passer le sous-titre en #3A3A3A.', fixValues: [{ property: 'couleur du sous-titre', from: '#A0A0A0', to: '#3A3A3A' }, { property: 'taille du sous-titre', from: '12 px', to: '16 px' }], wcag: '1.4.3' },
     ],
     verdict: 'Mock : bonne base, contraste à corriger.',
     summary: 'Mock : la composition est équilibrée. Priorité : foncer le sous-titre pour atteindre 4,5:1.',

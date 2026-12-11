@@ -2,7 +2,22 @@
 // something visible or measured, structured JSON output, score computed here (mean of criteria × 2).
 import Anthropic from '@anthropic-ai/sdk'
 import { client, FALLBACK, MODELS, noCredit } from './claude'
-import { checkText, forClaude, loadImage, measure, scaled, toBase64, type Facts, type TextBlock, type TextCheck } from './analyze'
+import {
+  checkTargets,
+  checkText,
+  forClaude,
+  loadImage,
+  measure,
+  scaled,
+  textContrast,
+  toBase64,
+  type Facts,
+  type Target,
+  type TargetCheck,
+  type TextBlock,
+  type TextCheck,
+  type TextContrast,
+} from './analyze'
 import type { Lang } from './i18n'
 
 export const CRITERIA = [
@@ -20,10 +35,18 @@ export const CRITERIA = [
 
 export const KINDS = ['logo', 'poster / flyer', 'social media post', 'UI / web screen', 'illustration', 'photo', 'packaging', 'presentation slide', 'other'] as const
 
+export const STAGES = ['exploration', 'refinement', 'final'] as const
+
 export type CritiqueReport = {
   kind: (typeof KINDS)[number]
   seen: string
   purposeAssumed: string
+  /** how finished the design is: sets what the review insists on (older reports: absent) */
+  stage?: (typeof STAGES)[number]
+  /** the 2-second test: what is seen first, and whether that is right for the purpose (older reports: absent) */
+  firstImpression?: { eyeFirst: string; shouldBe: string; correct: boolean; purposeClear: boolean; feeling: string }
+  /** the order in which the eye goes through the elements */
+  readingOrder?: string[]
   criteria: { name: (typeof CRITERIA)[number]; score: number; evidence: string; comment: string }[]
   strengths: { point: string; evidence: string }[]
   issues: {
@@ -34,10 +57,17 @@ export type CritiqueReport = {
     fix: string
     /** the exact values to change, e.g. colour #9A9A9A → #3D3D3D, size 14 px → 18 px (older reports: absent) */
     fixValues?: { property: string; from: string; to: string }[]
+    /** WCAG 2.1 success criterion for an accessibility problem, e.g. "1.4.3"; '' otherwise */
+    wcag?: string
   }[]
   /** text located by Claude (boxes as shares of the image); sizes and alignments computed by the app */
   textBlocks?: TextBlock[]
   textCheck?: TextCheck
+  /** contrast measured inside each text block (WCAG 1.4.3) */
+  textContrast?: TextContrast[]
+  /** interactive elements located by Claude (UI screens); sizes computed by the app (WCAG 2.5.5) */
+  targets?: Target[]
+  targetCheck?: TargetCheck
   verdict: string
   summary: string
   uncertain: string[]
@@ -62,6 +92,15 @@ const SCHEMA = obj({
   kind: { type: 'string', enum: KINDS },
   seen: { type: 'string', description: 'objective description of what is visible, text quoted exactly as read' },
   purposeAssumed: str,
+  stage: { type: 'string', enum: STAGES, description: 'how finished the design is, from the context or what you see' },
+  firstImpression: obj({
+    eyeFirst: { type: 'string', description: 'the element that draws the eye first, within 2 seconds' },
+    shouldBe: { type: 'string', description: 'the element that should draw the eye first, given the purpose' },
+    correct: { type: 'boolean', description: 'true if eyeFirst is the right element' },
+    purposeClear: { type: 'boolean', description: 'the purpose is understood within 2 seconds' },
+    feeling: { type: 'string', description: 'the emotional reaction, in a few words' },
+  }),
+  readingOrder: { type: 'array', description: 'the elements in the order the eye reads them (3 to 6)', items: str },
   criteria: {
     type: 'array',
     items: obj({
@@ -85,7 +124,17 @@ const SCHEMA = obj({
         description: 'each value to change: current value and the value to use (hex colours, px, %, pt, ratios, positions). Empty if the fix is not a value.',
         items: obj({ property: str, from: str, to: str }),
       },
+      wcag: {
+        type: 'string',
+        description:
+          'for an accessibility problem, the WCAG 2.1 criterion number: 1.4.3 text contrast, 1.4.11 contrast of icons, controls and graphics, 1.4.1 information given by colour only, 1.4.4 text too small to read, 2.5.5 touch target too small, 1.4.12 line or letter spacing too tight. Empty string otherwise.',
+      },
     }),
+  },
+  targets: {
+    type: 'array',
+    description: 'UI screens only: every tappable or clickable element (buttons, links, icons, fields, tabs), max 12, boxes as shares of the image size. Empty for other kinds.',
+    items: obj({ label: str, x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } }),
   },
   textBlocks: {
     type: 'array',
@@ -120,6 +169,8 @@ function system(lang: Lang) {
     'Method (follow it every time, in this order):',
     '1. Describe what is objectively visible. Quote any text exactly as you read it; if a word is unreadable, say so.',
     '2. Identify the kind of design and its likely purpose. If the user gave context, it wins. Otherwise state your assumption in purposeAssumed.',
+    '   Set stage: exploration (a sketch or first draft: judge structure, hierarchy and idea; do not insist on pixel polish), refinement (direction set: judge hierarchy, type, colour and consistency), final (ready to ship: everything counts, polish and accessibility included). Without a hint from the user, judge from what you see.',
+    '   First impression, the 2-second test: what draws the eye first, what should draw it first given the purpose, whether the purpose is clear at once, the emotional reaction. Then list readingOrder: the path of the eye through the main elements.',
     '3. Score only the criteria that apply, 1 to 5, using these anchors:',
     '   5 = professional level, nothing notable to fix · 4 = good, minor issues · 3 = works but has clear issues · 2 = weak, hurts the design · 1 = broken.',
     '   Always score: Message & purpose, Visual hierarchy (skip for a logo without text hierarchy), Composition & balance, Color & contrast, Craft & consistency.',
@@ -128,7 +179,10 @@ function system(lang: Lang) {
     '5. Each fix must be actionable: give sizes, ratios, hex colours, spacing or positions, not vague advice ("make it pop", "modernise it" are forbidden).',
     '   Fill fixValues with every value to change, from the current value to the corrected one (e.g. "text colour" #9A9A9A → #3D3D3D, "headline size" ≈ 4 % of the height → 7 %, "left margin" 3 % → 8 %).',
     '   When you correct a colour for contrast, pick a value that reaches the WCAG threshold against the measured background, in the same hue.',
-    '6. Locate every block of text in textBlocks as precisely as you can (box edges as shares of the image size). The app turns them into real sizes on a phone and checks alignments, so tight boxes matter.',
+    '6. Locate every block of text in textBlocks as precisely as you can (box edges as shares of the image size). The app turns them into real sizes on a phone, measures the contrast inside each box and checks alignments, so tight boxes matter.',
+    '   For UI screens, also locate every tappable element in targets: the app checks they are at least 44 × 44 px (WCAG 2.5.5).',
+    '7. Accessibility (WCAG 2.1 AA): check text contrast, contrast of icons and controls, information carried by colour only, text size and, for UI, touch targets. For each accessibility issue give the criterion number in wcag; leave wcag empty for other issues.',
+    '   Priority: high = blocks or misleads people (unreadable text, purpose unclear, unusable control); medium = clearly weakens the design; low = polish.',
     '',
     'Facts and honesty:',
     '- The app measured the image for you (JSON after the images). Use those numbers for colours, contrast, empty space, balance and format; never estimate a contrast ratio yourself.',
@@ -232,7 +286,12 @@ export async function critique(opts: {
       at: Date.now(),
     }
     const blocks = (parsed.textBlocks || []).filter((b) => b.w > 0 && b.h > 0 && b.x >= 0 && b.y >= 0 && b.x + b.w <= 1.02 && b.y + b.h <= 1.02)
-    if (blocks.length) report.textCheck = checkText(blocks, facts.aspect)
+    if (blocks.length) {
+      report.textCheck = checkText(blocks, facts.aspect)
+      report.textContrast = textContrast(img, blocks, report.textCheck)
+    }
+    const targets = (parsed.targets || []).filter((b) => b.w > 0 && b.h > 0 && b.x >= 0 && b.y >= 0 && b.x + b.w <= 1.02 && b.y + b.h <= 1.02)
+    if (parsed.kind === 'UI / web screen' && targets.length) report.targetCheck = checkTargets(targets, facts.aspect)
     return { ok: true, report, image: sent.blob }
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return { ok: false, error: 'badKey' }

@@ -34,6 +34,12 @@ export type TextCheck = {
   nearMisses: { a: string; b: string; edge: 'left' | 'centre' | 'right'; gap: number }[]
 }
 
+/** WCAG 1.4.3, measured inside each text block: its background, its ink, the ratio and the threshold that applies. */
+export type TextContrast = { text: string; role: string; ink: string; background: string; ratio: number; large: boolean; required: number; pass: boolean }
+/** WCAG 2.5.5: an interactive element and its size where the design is shown (CSS px). */
+export type Target = { label: string; x: number; y: number; w: number; h: number }
+export type TargetCheck = { displayWidth: number; items: { label: string; width: number; height: number; verdict: 'ok' | 'small' | 'too small' }[] }
+
 type RGB = [number, number, number]
 
 const r2 = (x: number) => Math.round(x * 100) / 100
@@ -351,4 +357,72 @@ export function checkText(blocks: TextBlock[], aspect: number, phoneWidth = 390)
       }
   }
   return { phoneWidth, sizes, alignments: alignments.filter((a) => a.texts.length >= 2), nearMisses: nearMisses.slice(0, 6) }
+}
+
+/**
+ * Contrast of each text block, measured in its own box: the most common colour is its background, and among the
+ * colours covering at least 3 % of the box, the one that stands out most is the ink. Large text (WCAG: ≥ 24 px, or
+ * ≥ 18.7 px bold, approximated by headlines) needs 3:1, other text 4.5:1. Font size ≈ line height on a phone ÷ 1.2.
+ */
+export function textContrast(img: CanvasImageSource & { width: number; height: number }, blocks: TextBlock[], check?: TextCheck): TextContrast[] {
+  const c = scaled(img, 900)
+  const x = c.getContext('2d', { willReadFrequently: true })!
+  const out: TextContrast[] = []
+  blocks.forEach((b, i) => {
+    const x0 = Math.max(0, Math.floor(b.x * c.width) - 2)
+    const y0 = Math.max(0, Math.floor(b.y * c.height) - 2)
+    const w = Math.min(c.width - x0, Math.ceil(b.w * c.width) + 4)
+    const h = Math.min(c.height - y0, Math.ceil(b.h * c.height) + 4)
+    if (w < 3 || h < 3) return
+    const px = x.getImageData(x0, y0, w, h).data
+    const buckets = new Map<number, { n: number; r: number; g: number; b: number }>()
+    for (let k = 0; k < px.length; k += 4) {
+      if (px[k + 3] < 128) continue
+      const key = ((px[k] >> 4) << 8) | ((px[k + 1] >> 4) << 4) | (px[k + 2] >> 4)
+      const v = buckets.get(key) || { n: 0, r: 0, g: 0, b: 0 }
+      v.n++
+      v.r += px[k]
+      v.g += px[k + 1]
+      v.b += px[k + 2]
+      buckets.set(key, v)
+    }
+    const all = [...buckets.values()].sort((p, q) => q.n - p.n)
+    const total = all.reduce((t, v) => t + v.n, 0)
+    if (!total) return
+    const rgb = (v: { n: number; r: number; g: number; b: number }): RGB => [v.r / v.n / 255, v.g / v.n / 255, v.b / v.n / 255]
+    const bg = rgb(all[0])
+    let ink: RGB | null = null
+    let best = 1
+    for (const v of all.slice(1)) {
+      if (v.n / total < 0.03) break
+      const r = contrast(rgb(v), bg)
+      if (r > best) {
+        best = r
+        ink = rgb(v)
+      }
+    }
+    if (!ink) return
+    const font = (check?.sizes[i]?.linePx ?? 0) / 1.2
+    // a button's box is often the whole button, not its text: buttons always get the body-text threshold
+    const large = !/button/i.test(b.role) && (font >= 24 || (/^(headline|logo)/i.test(b.role) && font >= 18.7))
+    const required = large ? 3 : 4.5
+    const ratio = r2(best)
+    out.push({ text: b.text.slice(0, 60), role: b.role, ink: hex(ink), background: hex(bg), ratio, large, required, pass: ratio >= required })
+  })
+  return out
+}
+
+/** Size of each interactive element where it is shown: phone width for a portrait screen, 1440 px for a wide one. */
+export function checkTargets(targets: Target[], aspect: number): TargetCheck {
+  const displayWidth = aspect < 1 ? 390 : 1440
+  const displayHeight = displayWidth / aspect
+  return {
+    displayWidth,
+    items: targets.slice(0, 12).map((t) => {
+      const width = Math.round(t.w * displayWidth)
+      const height = Math.round(t.h * displayHeight)
+      const side = Math.min(width, height)
+      return { label: t.label.slice(0, 50), width, height, verdict: side >= 44 ? 'ok' : side >= 24 ? 'small' : 'too small' }
+    }),
+  }
 }
