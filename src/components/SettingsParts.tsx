@@ -1,5 +1,6 @@
 'use client'
 // Building blocks of the Settings page, also used by the first-run steps (/welcome).
+import { Icon, type IconName } from '@/components/Icon'
 import { useEffect, useState } from 'react'
 import Anthropic from '@anthropic-ai/sdk'
 import { Avatar, type AvatarState } from '@/components/Avatar'
@@ -13,11 +14,11 @@ import { isVideoPath, makeVideoAvatar, MAX_SECONDS, type VideoAvatar } from '@/l
 import { drawAvatar } from '@/lib/drawAvatar'
 import type { AvatarStyle } from '@/lib/store'
 
-export const card = 'rounded-2xl border border-edge bg-white p-5'
-export const label = 'text-[11px] font-semibold uppercase tracking-widest text-muted'
-export const field = 'w-full rounded-xl border border-edge bg-white px-3 py-2 outline-none focus:border-mint focus:ring-2 focus:ring-mint/20'
-export const btn = 'rounded-xl border border-edge bg-white px-3 py-2 text-sm hover:bg-paper disabled:opacity-50'
-export const primary = 'rounded-xl bg-mint px-3 py-2 text-sm font-semibold text-white hover:bg-mint-dark disabled:opacity-50'
+export const card = 'rounded-xl border border-edge bg-surface p-5 sm:p-6'
+export const label = 'text-[15px] font-semibold tracking-[-0.01em] text-ink'
+export const field = 'w-full rounded-lg border border-edge bg-surface px-3 py-2 text-sm outline-none transition-[border-color,box-shadow] placeholder:text-muted focus:border-mint focus:ring-4 focus:ring-mint/15'
+export const btn = 'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-edge bg-surface px-3 text-sm font-medium transition-colors hover:bg-sunken disabled:opacity-50'
+export const primary = 'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-mint px-3.5 text-sm font-semibold text-white transition-colors hover:bg-mint-dark disabled:opacity-50'
 
 // ---------- avatar ----------
 
@@ -28,11 +29,11 @@ type Preview =
   | { kind: 'video'; main: VideoAvatar; talk: VideoAvatar | null }
   | { kind: 'drawn'; svg: string; url: string }
 
-const TABS: [Tab, string][] = [
-  ['draw', '🪄 Créer avec Claude'],
-  ['preset', '✨ Avatars prêts'],
-  ['photo', '📷 Photo'],
-  ['video', '🎬 Vidéo'],
+const TABS: [Tab, string, IconName][] = [
+  ['draw', 'Créer avec Claude', 'wand'],
+  ['preset', 'Avatars prêts', 'sparkle'],
+  ['photo', 'Photo', 'camera'],
+  ['video', 'Vidéo', 'video'],
 ]
 
 /** With onDone (first-run steps), the main button saves and moves on, or just moves on when nothing changed. */
@@ -234,20 +235,23 @@ export function AvatarEditor({ onDone }: { onDone?: () => void } = {}) {
         }}
       >
         <Avatar {...shown} style={style} state={demo} height={330} alt="Avatar" />
-        {busy && <div className="absolute inset-0 grid place-items-center bg-paper/85 px-6 text-center text-sm font-semibold text-mint">{busy}</div>}
+        {busy && <div className="absolute inset-0 grid place-items-center bg-paper/85 px-6 text-center text-sm font-semibold text-link">{busy}</div>}
       </div>
       <div className="space-y-4">
         <div>
           <h2 className={label}>Avatar</h2>
-          <div role="tablist" className="mt-2 inline-flex flex-wrap rounded-xl border border-edge bg-paper p-1 text-sm">
-            {TABS.map(([id, text]) => (
+          <div role="tablist" className="mt-3 inline-flex flex-wrap gap-0.5 rounded-lg bg-sunken p-1 text-sm">
+            {TABS.map(([id, text, icon]) => (
               <button
                 key={id}
                 role="tab"
                 aria-selected={tab === id}
                 onClick={() => setTab(id)}
-                className={`rounded-lg px-3 py-1.5 ${tab === id ? 'bg-ink font-semibold text-white' : 'text-muted hover:text-ink'}`}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 font-medium transition-colors ${
+                  tab === id ? 'bg-surface text-ink shadow-[0_1px_2px_rgb(0_0_0/0.08)] ring-1 ring-edge' : 'text-muted hover:text-ink'
+                }`}
               >
+                <Icon name={icon} size={16} />
                 {text}
               </button>
             ))}
@@ -273,11 +277,13 @@ export function AvatarEditor({ onDone }: { onDone?: () => void } = {}) {
             />
             <div className="flex flex-wrap gap-2">
               <button className={primary} disabled={!!busy || !prompt.trim()} onClick={() => draw(false)}>
-                🪄 {preview?.kind === 'drawn' ? 'Dessiner un nouveau' : 'Dessiner mon avatar'}
+                <Icon name="wand" size={16} />
+                {preview?.kind === 'drawn' ? 'Dessiner un nouveau' : 'Dessiner mon avatar'}
               </button>
               {preview?.kind === 'drawn' && (
                 <button className={btn} disabled={!!busy || !prompt.trim()} onClick={() => draw(true)}>
-                  ✏️ Retoucher celui-ci
+                  <Icon name="review" size={16} />
+                  Retoucher celui-ci
                 </button>
               )}
             </div>
@@ -293,7 +299,7 @@ export function AvatarEditor({ onDone }: { onDone?: () => void } = {}) {
                   key={p.id}
                   onClick={() => show({ kind: 'preset', id: p.id })}
                   aria-pressed={currentPreset === p.id}
-                  className={`flex flex-col items-center rounded-xl border p-1.5 pt-2 text-xs ${currentPreset === p.id ? 'border-mint bg-mint/10 font-semibold' : 'border-edge hover:bg-paper'}`}
+                  className={`flex flex-col items-center rounded-xl border p-1.5 pt-2 text-xs ${currentPreset === p.id ? 'border-mint bg-accent-soft font-semibold ring-1 ring-mint' : 'border-edge hover:bg-sunken'}`}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={presetUrl(p.id)} alt="" className="h-20 w-auto" />
@@ -312,7 +318,8 @@ export function AvatarEditor({ onDone }: { onDone?: () => void } = {}) {
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <label className={`${primary} cursor-pointer`}>
-                📷 Choisir une photo
+                <Icon name="camera" size={16} />
+                Choisir une photo
                 <input type="file" accept="image/png,image/jpeg,image/webp,image/avif,image/gif" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
               </label>
               {source && (
@@ -346,7 +353,7 @@ export function AvatarEditor({ onDone }: { onDone?: () => void } = {}) {
                 ] as const
               ).map(([which, title, note]) => (
                 <label key={which} className="cursor-pointer rounded-xl border border-dashed border-edge p-3 text-sm hover:bg-paper">
-                  <span className="font-semibold">🎬 {title}</span> <span className="text-xs text-muted">· {note}</span>
+                  <span className="font-semibold">{title}</span> <span className="text-xs text-muted">· {note}</span>
                   <span className="mt-1 block truncate text-xs text-muted">{clips[which]?.name || 'MP4, WebM ou MOV'}</span>
                   <input type="file" accept="video/mp4,video/webm,video/quicktime" className="hidden" onChange={(e) => pickClip(which, e.target.files?.[0])} />
                 </label>
@@ -431,7 +438,7 @@ export function AvatarEditor({ onDone }: { onDone?: () => void } = {}) {
         <div className="flex gap-2">
           {onDone ? (
             <button className={primary} disabled={!!busy} onClick={changed ? save : onDone}>
-              {changed ? 'Enregistrer et continuer →' : profile.avatarPath ? 'Continuer avec cet avatar →' : 'Garder l’avatar par défaut →'}
+              {changed ? 'Enregistrer et continuer' : profile.avatarPath ? 'Continuer avec cet avatar' : 'Garder l’avatar par défaut'}
             </button>
           ) : (
             <button className={primary} disabled={!changed || !!busy} onClick={save}>
@@ -488,7 +495,7 @@ export function AssistantCard() {
     <section className={`${card} space-y-4`}>
       <div className="flex items-center justify-between">
         <h2 className={label}>Assistant</h2>
-        {saved && <span className="text-xs text-mint">Enregistré ✓</span>}
+        {saved && <span className="text-xs text-link">Enregistré</span>}
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
@@ -521,7 +528,7 @@ export function AssistantCard() {
           <ModelPicker value={profile.model} onChange={(model) => save({ model })} />
         </div>
       </div>
-      <p className="text-xs text-muted">Prix Anthropic par million de jetons (entrée / sortie), payés avec ta propre clé. Le bouton 🧠 passe une question au modèle du dessus. Les avis design utilisent Opus 5.5 (analyse approfondie, environ 0,10 $ par avis) ; les dessins d’avatar, Sonnet 5.5.</p>
+      <p className="text-xs text-muted">Prix Anthropic par million de jetons (entrée / sortie), payés avec ta propre clé. Le bouton « réfléchir » passe une question au modèle du dessus. Les avis design utilisent Opus 5.5 (analyse approfondie, environ 0,10 $ par avis) ; les dessins d’avatar, Sonnet 5.5.</p>
     </section>
   )
 }
@@ -586,14 +593,14 @@ export function KeyCard({ onDone }: { onDone?: () => void } = {}) {
           </>
         )}{' '}
         Crée-la sur{' '}
-        <a className="text-mint underline" href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer noopener">
+        <a className="text-link underline" href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer noopener">
           platform.claude.com
         </a>{' '}
         et fixe-lui une limite de dépenses.
       </p>
       {keyOnServer && key && (
         <p className="text-sm">
-          🔐 Clé enregistrée : <span className="font-mono">{key}</span>
+          Clé enregistrée : <span className="font-mono">{key}</span>
         </p>
       )}
       <div className="flex flex-wrap gap-2">
@@ -637,7 +644,7 @@ export function KeyCard({ onDone }: { onDone?: () => void } = {}) {
       </div>
       <p className="text-sm">
         {state === 'testing' && <span className="text-muted">Vérification auprès d’Anthropic…</span>}
-        {state === 'ok' && <span className="text-mint">Clé valide, enregistrée {keyOnServer ? 'dans ton compte, chiffrée' : 'sur cet appareil'} ✓</span>}
+        {state === 'ok' && <span className="text-link">Clé valide, enregistrée {keyOnServer ? 'dans ton compte, chiffrée' : 'sur cet appareil'} ✓</span>}
         {state === 'bad' && <span className="text-high">Clé refusée par Anthropic.</span>}
         {state === 'error' && <span className="text-high">Impossible de joindre le serveur (réseau ?). Réessaie.</span>}
         {state === 'removed' && <span className="text-muted">Clé supprimée.</span>}
@@ -645,7 +652,7 @@ export function KeyCard({ onDone }: { onDone?: () => void } = {}) {
       </p>
       {onDone && key && state !== 'testing' && (
         <button className={primary} onClick={onDone}>
-          Continuer avec la clé enregistrée →
+          Continuer avec la clé enregistrée
         </button>
       )}
       <p className="text-xs text-muted">Coût indicatif : ~0,002 $ par message (Haiku), ~0,05 $ par dessin d’avatar, ~0,10 $ par avis design (Opus).</p>

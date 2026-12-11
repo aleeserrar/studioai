@@ -1,6 +1,6 @@
 'use client'
-// Home: the avatar and its chat bubble. Questions go to Claude (with web search); a dropped or pasted image
-// can be reviewed with 🎨 Design.
+// Home: the conversation, the avatar beside it, and the message bar. Questions go to Claude (with web search); a
+// dropped or pasted image can be reviewed with Design.
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { chat, MODEL_INFO, strongerModel, type ChatMessage } from '@/lib/claude'
@@ -9,6 +9,7 @@ import { t as strings } from '@/lib/i18n'
 import { canListen, canSpeak, listen, speak, stopSpeaking } from '@/lib/voice'
 import { Avatar, type AvatarState } from './Avatar'
 import { useApp } from './AppProvider'
+import { Icon } from './Icon'
 
 type Line =
   | { kind: 'q'; text: string }
@@ -29,7 +30,7 @@ function Linkified({ text }: { text: string }) {
     <>
       {parts.map((p, i) =>
         /^https?:\/\//.test(p) ? (
-          <a key={i} href={p} target="_blank" rel="noreferrer noopener" className="text-mint underline underline-offset-2">
+          <a key={i} href={p} target="_blank" rel="noreferrer noopener" className="text-link underline underline-offset-2">
             {host(p)}
           </a>
         ) : (
@@ -56,12 +57,10 @@ export function Assistant() {
   const [dragging, setDragging] = useState(false)
   const [copied, setCopied] = useState<number | null>(null)
   const history = useRef<ChatMessage[]>([])
-  const input = useRef<HTMLInputElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
   const abort = useRef<AbortController | null>(null)
   const historyBox = useRef<HTMLElement>(null)
-  const [height, setHeight] = useState(240)
-  const bubble = useRef<HTMLElement>(null)
-  const [mobile, setMobile] = useState(false)
+  const [wide, setWide] = useState(false)
   // voice: dictate a question, hear the answer
   const [listening, setListening] = useState(false)
   const [speaking, setSpeaking] = useState(false)
@@ -123,24 +122,13 @@ export function Assistant() {
   }
 
   useEffect(() => {
-    const fit = () => {
-      setMobile(window.innerWidth < 640)
-      const el = historyBox.current
-      if (el) el.scrollTop = el.scrollHeight
-    }
+    // the avatar stands in its own column from 1024 px; below, a smaller one sits above the message bar
+    const mq = matchMedia('(min-width: 1024px)')
+    const fit = () => setWide(mq.matches)
     fit()
-    window.addEventListener('resize', fit)
-    // the avatar stands about as tall as the dialog box: 200–260 px (20–40 % smaller than before)
-    const box = bubble.current
-    const ro = box
-      ? new ResizeObserver(() => setHeight(Math.round(Math.max(200, Math.min(260, box.offsetHeight * 1.05)))))
-      : null
-    if (box) ro!.observe(box)
-    return () => {
-      window.removeEventListener('resize', fit)
-      ro?.disconnect()
-    }
-  }, [ready, user])
+    mq.addEventListener('change', fit)
+    return () => mq.removeEventListener('change', fit)
+  }, [])
 
   useEffect(() => {
     const el = historyBox.current
@@ -182,6 +170,7 @@ export function Assistant() {
     if (!q || busy) return
     hush()
     input.current!.value = ''
+    input.current!.style.height = ''
     setBusy(true)
     setLines((l) => [...l, { kind: 'q', text: q }])
     setStatus(t.thinking)
@@ -234,7 +223,7 @@ export function Assistant() {
     const { file, url } = image
     setImage(null)
     setBusy(true)
-    setLines((l) => [...l, { kind: 'q', text: `🎨 ${file.name || 'image'}${context ? ` · ${context}` : ''}` }])
+    setLines((l) => [...l, { kind: 'q', text: `${t.design} · ${file.name || 'image'}${context ? ` · ${context}` : ''}` }])
     const res = await critique({
       key,
       file,
@@ -265,7 +254,7 @@ export function Assistant() {
     } catch {
       /* shown without a saved report */
     }
-    setLines((l) => [...l, { kind: 'a', text: `🎨 ${res.report.score}/10 — ${res.report.summary}`, reportId }])
+    setLines((l) => [...l, { kind: 'a', text: `${res.report.score}/10 — ${res.report.summary}`, reportId }])
     react('happy')
     if (voiceOn) say(res.report.summary)
   }
@@ -286,87 +275,72 @@ export function Assistant() {
   const greeting = profile.greeting || t.greet.replace('{name}', profile.assistantName)
   const rtl = profile.language === 'ar'
 
-  const cut = Math.max(0, lines.map((l) => l.kind).lastIndexOf('q'))
-  const past = lines.slice(0, cut)
-  const current = lines.slice(cut)
+  const chip = 'inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors disabled:opacity-50'
+  const chipOff = `${chip} text-muted hover:bg-sunken hover:text-ink`
+  const chipOn = `${chip} bg-accent-soft text-link`
 
-  const renderLine = (l: Line, i: number, inHistory = false) =>
+  const renderLine = (l: Line, i: number) =>
     l.kind === 'q' ? (
-      inHistory ? (
-        <div key={i} className="flex justify-end">
-          <p className="max-w-[80%] rounded-2xl rounded-br-md bg-ink px-3.5 py-2 text-sm text-paper" dir="auto">
-            {l.text}
-          </p>
-        </div>
-      ) : (
-        <p key={i} className="text-sm text-muted">
+      <div key={i} className="flex justify-end">
+        <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-surface px-4 py-2.5 ring-1 ring-edge" dir="auto">
           {l.text}
         </p>
-      )
-    ) : inHistory ? (
-      <div key={i} className="max-w-[88%] rounded-2xl rounded-bl-md border border-edge bg-white/80 px-3.5 py-2.5">
-        {answerBody(l, i)}
       </div>
     ) : (
-      <div key={i}>{answerBody(l, i)}</div>
+      <div key={i} className="group max-w-[92%]">
+        <p className={`whitespace-pre-wrap ${l.error ? 'rounded-xl bg-high/10 px-3.5 py-2.5 text-high' : ''}`} dir="auto">
+          <Linkified text={l.text} />
+        </p>
+        <div className="mt-2 flex flex-wrap items-center gap-1">
+          {l.reportId && (
+            <Link
+              href={`/reports/view?id=${l.reportId}`}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-mint px-3 text-[13px] font-semibold text-white hover:bg-mint-dark"
+            >
+              <Icon name="reports" size={16} />
+              {t.critReport}
+            </Link>
+          )}
+          {l.sources?.map((u) => (
+            <a
+              key={u}
+              href={u}
+              target="_blank"
+              rel="noreferrer noopener"
+              title={u}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-edge bg-surface px-2 text-xs text-muted hover:text-ink"
+            >
+              <Icon name="link" size={13} />
+              {host(u)}
+            </a>
+          ))}
+          {!l.error && voiceOk.speak && (
+            <button className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-sunken hover:text-ink" onClick={() => say(l.text)} title={t.voiceTip}>
+              <Icon name="speaker" size={15} label={t.voiceTip} />
+            </button>
+          )}
+          {!l.error && (
+            <button
+              className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-sunken hover:text-ink"
+              title={copied === i ? t.copied : t.copy}
+              onClick={() => {
+                navigator.clipboard.writeText(l.text)
+                setCopied(i)
+                setTimeout(() => setCopied(null), 1500)
+              }}
+            >
+              <Icon name={copied === i ? 'check' : 'copy'} size={15} label={copied === i ? t.copied : t.copy} />
+            </button>
+          )}
+        </div>
+      </div>
     )
 
-  const answerBody = (l: Extract<Line, { kind: 'a' }>, i: number) => (
-    <>
-      <p className={`whitespace-pre-wrap ${l.error ? 'text-high' : ''}`} dir="auto">
-        <Linkified text={l.text} />
-      </p>
-      <div className="mt-1 flex flex-wrap items-center gap-1.5">
-        {l.sources?.map((u) => (
-          <a
-            key={u}
-            href={u}
-            target="_blank"
-            rel="noreferrer noopener"
-            title={u}
-            className="rounded-full border border-edge bg-white px-2 py-0.5 text-xs text-muted hover:text-ink"
-          >
-            🔗 {host(u)}
-          </a>
-        ))}
-        {l.reportId && (
-          <Link
-            href={`/reports/view?id=${l.reportId}`}
-            className="rounded-full bg-mint px-3 py-0.5 text-xs font-semibold text-white hover:bg-mint-dark"
-          >
-            {t.critReport}
-          </Link>
-        )}
-        {!l.error && voiceOk.speak && (
-          <button
-            className="rounded-full border border-edge px-2 py-0.5 text-xs text-muted hover:text-ink"
-            onClick={() => say(l.text)}
-            title={t.voiceTip}
-            aria-label={t.voiceTip}
-          >
-            🔊
-          </button>
-        )}
-        {!l.error && (
-          <button
-            className="rounded-full border border-edge px-2 py-0.5 text-xs text-muted hover:text-ink"
-            onClick={() => {
-              navigator.clipboard.writeText(l.text)
-              setCopied(i)
-              setTimeout(() => setCopied(null), 1500)
-            }}
-          >
-            {copied === i ? t.copied : `⧉ ${t.copy}`}
-          </button>
-        )}
-      </div>
-
-    </>
-  )
+  const stronger = strongerModel(profile.model)
 
   return (
     <main
-      className="relative mx-auto flex min-h-[calc(100dvh-57px)] max-w-6xl flex-col px-4 pb-6 pt-4 sm:h-[calc(100dvh-57px)] sm:px-6"
+      className="relative grid h-[calc(100dvh-3rem)] grid-cols-1 grid-rows-[minmax(0,1fr)_auto_auto] [grid-template-areas:'msgs''av''comp'] md:h-dvh lg:grid-cols-[minmax(0,1fr)_320px] lg:grid-rows-[minmax(0,1fr)_auto] lg:[grid-template-areas:'msgs_av''comp_av']"
       onDragEnter={(e) => {
         e.preventDefault()
         setDragging(true)
@@ -381,162 +355,174 @@ export function Assistant() {
         attach(e.dataTransfer.files?.[0])
       }}
     >
-      {/* conversation so far, at the top */}
-      <section
-        ref={historyBox}
-        aria-label={t.history}
-        dir={rtl ? 'rtl' : 'auto'}
-        className={`mx-auto w-full max-w-3xl overflow-y-auto transition-opacity sm:min-h-0 sm:flex-1 ${past.length ? 'max-h-[32vh] sm:max-h-none' : 'hidden sm:block'}`}
-      >
-        {past.length > 0 && (
-          <div className="flex min-h-full flex-col justify-end gap-2.5 pb-4 text-[15px] leading-relaxed">
-            <div className="sticky top-0 z-10 -mb-1 flex items-center gap-3 bg-paper/90 py-1 text-[11px] font-semibold uppercase tracking-widest text-muted backdrop-blur">
-              {t.history}
-              <span className="h-px flex-1 bg-edge" />
+      {/* conversation */}
+      <section ref={historyBox} aria-label={t.history} dir={rtl ? 'rtl' : 'auto'} className="min-h-0 overflow-y-auto [grid-area:msgs]">
+        <div className="mx-auto flex min-h-full max-w-3xl flex-col justify-end gap-6 px-4 pb-6 pt-8 text-[15px] leading-[1.6] sm:px-6">
+          {lines.length === 0 && (
+            <div className="pb-2">
+              <h1 className="text-2xl font-semibold tracking-[-0.02em]">{greeting}</h1>
+              <p className="mt-2 max-w-prose text-muted">{t.designTip}</p>
             </div>
-            {past.map((l, i) => renderLine(l, i, true))}
-          </div>
-        )}
-      </section>
-
-      <div className="flex shrink-0 flex-col-reverse items-center justify-end gap-4 sm:flex-row sm:items-end sm:justify-center sm:gap-2">
-      {/* bubble */}
-      <section
-        ref={bubble}
-        dir={rtl ? 'rtl' : 'auto'}
-        className="relative w-full max-w-xl self-center rounded-3xl border border-edge bg-white/80 p-5 shadow-[0_10px_40px_-12px_rgba(42,29,20,0.25)] sm:mb-3 sm:self-auto"
-      >
-        <span
-          aria-hidden
-          className="absolute -right-[9px] top-10 hidden h-4 w-4 rotate-45 border-r border-t border-edge bg-white/80 sm:block"
-        />
-        <p className="font-semibold">🍵 {greeting}</p>
-
-        {!key && (
-          <p className="mt-3 rounded-xl bg-med/10 px-3 py-2 text-sm text-med">
-            {t.noKey}{' '}
-            <Link href="/settings#key" className="font-semibold underline">
-              →
-            </Link>
-          </p>
-        )}
-
-        <div className="mt-3 max-h-[46vh] space-y-2 overflow-y-auto pr-1 text-[15px] leading-relaxed" aria-live="polite">
-          {current.map((l, k) => renderLine(l, cut + k))}
+          )}
+          {lines.map((l, i) => renderLine(l, i))}
           {live && (
             <p className="whitespace-pre-wrap" dir="auto">
               {live}
             </p>
           )}
-          {status && <p className="dots text-sm italic text-muted">{status}</p>}
-          {listening && <p className="dots text-sm italic text-high">🎙️ {t.listening}</p>}
+          {status && <p className="dots text-sm text-muted">{status}</p>}
+          {listening && <p className="dots text-sm text-high">{t.listening}</p>}
         </div>
-
-        {image && (
-          <div className="mt-3 flex items-center gap-3 rounded-xl border border-edge bg-paper p-2">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={image.url} alt="" className="h-12 w-12 rounded-lg object-cover" />
-            <span className="min-w-0 flex-1 truncate text-sm">{image.file.name || 'image'}</span>
-            <button onClick={review} className="rounded-full bg-mint px-3 py-1 text-sm font-semibold text-white hover:bg-mint-dark" disabled={busy}>
-              {t.design}
-            </button>
-            <button onClick={() => setImage(null)} className="px-2 text-muted hover:text-ink" aria-label="✕">
-              ✕
-            </button>
-          </div>
-        )}
-
-        <form onSubmit={ask} className="mt-3 flex gap-2">
-          <input
-            ref={input}
-            dir="auto"
-            maxLength={2000}
-            placeholder={t.placeholder}
-            className="min-w-0 flex-1 rounded-full border border-edge bg-white px-4 py-2.5 outline-none focus:border-mint focus:ring-2 focus:ring-mint/20"
-            onFocus={() => setHover(true)}
-            onBlur={() => setHover(false)}
-          />
-          {voiceOk.listen && (
-            <button
-              type="button"
-              onClick={talk}
-              disabled={busy}
-              title={t.talk}
-              aria-label={t.talk}
-              aria-pressed={listening}
-              className={`h-11 w-11 shrink-0 rounded-full border text-lg disabled:opacity-50 ${
-                listening ? 'animate-pulse border-high bg-high text-white' : 'border-edge bg-white hover:bg-paper'
-              }`}
-            >
-              🎙️
-            </button>
-          )}
-          <button type="submit" disabled={busy} className="h-11 w-11 rounded-full bg-mint text-white hover:bg-mint-dark disabled:opacity-50" aria-label="Envoyer">
-            ➤
-          </button>
-        </form>
-        <div className="mt-2 flex flex-wrap justify-end gap-1.5 text-xs">
-          {speaking && (
-            <button onClick={hush} className="rounded-full border border-high bg-high px-2.5 py-1 text-white">
-              ■ {t.stop}
-            </button>
-          )}
-          {voiceOk.speak && (
-            <button
-              onClick={toggleVoice}
-              title={t.voiceTip}
-              aria-pressed={voiceOn}
-              className={`rounded-full border px-2.5 py-1 ${voiceOn ? 'border-mint bg-mint text-white' : 'border-edge bg-white text-muted hover:text-ink'}`}
-            >
-              {voiceOn ? '🔊' : '🔈'} {t.voice}
-            </button>
-          )}
-          <label className="cursor-pointer rounded-full border border-edge bg-white px-2.5 py-1 text-muted hover:text-ink">
-            🖼️ Image
-            <input type="file" accept="image/*" className="hidden" onChange={(e) => attach(e.target.files?.[0])} />
-          </label>
-          {strongerModel(profile.model) && (
-            <button
-              onClick={() => setThink((v) => !v)}
-              title={`${t.think} (${MODEL_INFO[strongerModel(profile.model)!].label})`}
-              className={`rounded-full border px-2.5 py-1 ${think ? 'border-mint bg-mint text-white' : 'border-edge bg-white text-muted hover:text-ink'}`}
-            >
-              🧠 {MODEL_INFO[strongerModel(profile.model)!].label.split(' ')[0]}
-            </button>
-          )}
-          <button onClick={review} title={t.designTip} className="rounded-full border border-edge bg-white px-2.5 py-1 text-muted hover:text-ink">
-            {t.design}
-          </button>
-          {lines.length > 0 && (
-            <button onClick={reset} className="rounded-full border border-edge bg-white px-2.5 py-1 text-muted hover:text-ink">
-              ↺ {t.newChat}
-            </button>
-          )}
-        </div>
-
-        {dragging && (
-          <div className="pointer-events-none absolute inset-0 grid place-items-center rounded-3xl border-2 border-dashed border-mint bg-mint/10 font-semibold text-mint">
-            {t.dropHere}
-          </div>
-        )}
       </section>
 
-      {/* avatar */}
-      <div className="shrink-0">
+      {/* avatar: its own column on wide screens, above the message bar on smaller ones */}
+      <div className="flex justify-end px-4 [grid-area:av] lg:flex-col lg:items-center lg:justify-end lg:border-l lg:border-edge lg:bg-sunken/50 lg:px-6 lg:pb-8">
         <Avatar
           src={avatar.url}
           kind={avatar.kind}
           talkSrc={avatar.talkUrl}
           style={profile.avatar}
           state={state}
-          height={mobile ? (lines.length ? 130 : 180) : height}
+          height={wide ? 300 : lines.length ? 96 : 150}
           alt={profile.assistantName}
           onPointerEnter={() => setHover(true)}
           onPointerLeave={() => setHover(false)}
           onClick={() => input.current?.focus()}
         />
+        <p className="mt-3 hidden text-sm font-medium lg:block">{profile.assistantName}</p>
+        <p className="hidden text-xs text-muted lg:block">{MODEL_INFO[profile.model].label}</p>
       </div>
+
+      {/* message bar */}
+      <div className="mx-auto w-full max-w-3xl px-4 pb-4 [grid-area:comp] sm:px-6 sm:pb-6">
+        {!key && (
+          <p className="mb-2 flex items-center gap-2 rounded-xl bg-med/10 px-3.5 py-2 text-sm text-med">
+            {t.noKey}
+            <Link href="/settings#key" className="ml-auto font-semibold underline underline-offset-2">
+              Réglages
+            </Link>
+          </p>
+        )}
+        <form
+          onSubmit={ask}
+          dir={rtl ? 'rtl' : 'auto'}
+          className="rounded-2xl border border-edge bg-surface shadow-float transition-[border-color,box-shadow] focus-within:border-mint/60 focus-within:ring-4 focus-within:ring-mint/10"
+        >
+          {image && (
+            <div className="flex items-center gap-3 border-b border-edge p-2.5">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={image.url} alt="" className="h-12 w-12 rounded-lg object-cover ring-1 ring-edge" />
+              <span className="min-w-0 flex-1 truncate text-sm">{image.file.name || 'image'}</span>
+              <button
+                type="button"
+                onClick={review}
+                disabled={busy}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-mint px-3 text-[13px] font-semibold text-white hover:bg-mint-dark disabled:opacity-50"
+              >
+                <Icon name="review" size={16} />
+                {t.design}
+              </button>
+              <button
+                type="button"
+                onClick={() => setImage(null)}
+                className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink"
+              >
+                <Icon name="close" size={16} label="Retirer l’image" />
+              </button>
+            </div>
+          )}
+          <textarea
+            ref={input}
+            dir="auto"
+            rows={2}
+            maxLength={2000}
+            placeholder={t.placeholder}
+            className="block max-h-48 min-h-[3.25rem] w-full resize-none bg-transparent px-4 pt-3 text-[15px] outline-none placeholder:text-muted"
+            onFocus={() => setHover(true)}
+            onBlur={() => setHover(false)}
+            onInput={(e) => {
+              const el = e.currentTarget
+              el.style.height = 'auto'
+              el.style.height = `${el.scrollHeight}px`
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                void ask()
+              }
+            }}
+          />
+          <div className="flex items-center gap-0.5 px-2 pb-2">
+            <label className={`${chipOff} cursor-pointer`} title={t.designTip}>
+              <Icon name="image" size={17} />
+              <span className="hidden sm:inline">Image</span>
+              <input type="file" accept="image/*" className="sr-only" onChange={(e) => attach(e.target.files?.[0])} />
+            </label>
+            <button type="button" onClick={review} title={t.designTip} disabled={busy} className={image ? chipOn : chipOff}>
+              <Icon name="review" size={17} />
+              <span className="hidden sm:inline">{t.design}</span>
+            </button>
+            {stronger && (
+              <button
+                type="button"
+                onClick={() => setThink((v) => !v)}
+                aria-pressed={think}
+                title={`${t.think} (${MODEL_INFO[stronger].label})`}
+                className={think ? chipOn : chipOff}
+              >
+                <Icon name="brain" size={17} />
+                <span className="hidden sm:inline">{MODEL_INFO[stronger].label.split(' ')[0]}</span>
+              </button>
+            )}
+            {voiceOk.speak && (
+              <button type="button" onClick={toggleVoice} aria-pressed={voiceOn} title={t.voiceTip} className={voiceOn ? chipOn : chipOff}>
+                <Icon name={voiceOn ? 'speaker' : 'speakerOff'} size={17} />
+                <span className="hidden sm:inline">{t.voice}</span>
+              </button>
+            )}
+            {lines.length > 0 && (
+              <button type="button" onClick={reset} className={chipOff} title={t.newChat}>
+                <Icon name="plus" size={17} />
+                <span className="hidden sm:inline">{t.newChat}</span>
+              </button>
+            )}
+            <span className="ml-auto" />
+            {speaking && (
+              <button type="button" onClick={hush} className={`${chip} text-high hover:bg-high/10`}>
+                <Icon name="stop" size={16} />
+                {t.stop}
+              </button>
+            )}
+            {voiceOk.listen && (
+              <button
+                type="button"
+                onClick={talk}
+                disabled={busy}
+                title={t.talk}
+                aria-pressed={listening}
+                className={`grid h-9 w-9 place-items-center rounded-full transition-colors disabled:opacity-50 ${
+                  listening ? 'animate-pulse bg-high text-white' : 'text-muted hover:bg-sunken hover:text-ink'
+                }`}
+              >
+                <Icon name="mic" label={t.talk} />
+              </button>
+            )}
+            <button
+              type="submit"
+              disabled={busy}
+              className="grid h-9 w-9 place-items-center rounded-full bg-mint text-white transition-colors hover:bg-mint-dark disabled:opacity-40"
+            >
+              <Icon name="send" label="Envoyer" />
+            </button>
+          </div>
+        </form>
       </div>
+
+      {dragging && (
+        <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-mint bg-paper/85 text-base font-semibold text-link backdrop-blur-sm">
+          {t.dropHere}
+        </div>
+      )}
     </main>
   )
 }

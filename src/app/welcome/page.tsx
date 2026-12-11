@@ -2,11 +2,11 @@
 // First run: three steps before the assistant opens. 1 Anthropic API key (required: the user's own key draws the
 // avatar and answers), 2 avatar, 3 personalisation.
 // New accounts are sent here by AppProvider until `profile.onboarded` is true.
+import { Icon } from '@/components/Icon'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Avatar } from '@/components/Avatar'
 import { useApp } from '@/components/AppProvider'
-import { Logo } from '@/components/Logo'
 import { AvatarEditor, field, KeyCard, ModelPicker, primary, btn } from '@/components/SettingsParts'
 import { LANGS, t as strings, type Lang } from '@/lib/i18n'
 
@@ -22,11 +22,9 @@ export default function Welcome() {
   if (!ready || !user) return <div className="p-10 text-center text-muted">…</div>
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+    <main className="mx-auto max-w-5xl px-4 py-8 sm:px-8 sm:py-10">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold sm:text-3xl">
-          Bienvenue sur <Logo big />
-        </h1>
+        <h1 className="text-2xl font-semibold tracking-[-0.02em]">Bienvenue sur StudioAI</h1>
         <p className="mt-2 text-muted">Trois étapes rapides pour créer ton assistant, puis tu peux commencer.</p>
       </div>
 
@@ -40,16 +38,16 @@ export default function Welcome() {
                 onClick={() => i < step && setStep(i)}
                 disabled={i > step}
                 aria-current={on ? 'step' : undefined}
-                className={`flex w-full items-center gap-3 rounded-2xl border p-3 text-left transition ${
-                  on ? 'border-mint bg-white shadow-sm' : done ? 'border-edge bg-white/60 hover:bg-white' : 'border-edge bg-transparent opacity-60'
+                className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-colors ${
+                  on ? 'border-mint bg-surface ring-1 ring-mint' : done ? 'border-edge bg-surface hover:bg-sunken' : 'border-edge bg-transparent opacity-60'
                 }`}
               >
                 <span
-                  className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-sm font-bold ${
-                    done ? 'bg-mint text-white' : on ? 'bg-ink text-paper' : 'bg-edge text-muted'
+                  className={`tabular grid h-7 w-7 shrink-0 place-items-center rounded-full text-[13px] font-semibold ${
+                    done ? 'bg-ok/12 text-ok' : on ? 'bg-mint text-white' : 'bg-sunken text-muted ring-1 ring-edge'
                   }`}
                 >
-                  {done ? '✓' : i + 1}
+                  {done ? <Icon name="check" size={15} label="Fait" /> : i + 1}
                 </span>
                 <span className="min-w-0">
                   <span className="block font-semibold">{s.title}</span>
@@ -66,8 +64,9 @@ export default function Welcome() {
       {step === 1 && (
         <div className="space-y-3">
           {key ? <AvatarEditor onDone={() => setStep(2)} /> : <p className="text-sm text-high">Ajoute d’abord ta clé API.</p>}
-          <button className="text-sm text-muted hover:text-ink" onClick={() => setStep(0)}>
-            ← Retour
+          <button className={btn} onClick={() => setStep(0)}>
+            <Icon name="arrowLeft" size={16} />
+            Retour
           </button>
         </div>
       )}
@@ -103,7 +102,7 @@ function Personalise({ onBack }: { onBack: () => void }) {
   }
 
   return (
-    <form onSubmit={finish} className="grid gap-6 rounded-2xl border border-edge bg-white p-5 md:grid-cols-[1fr_300px]">
+    <form onSubmit={finish} className="grid gap-6 rounded-xl border border-edge bg-surface p-5 sm:p-6 md:grid-cols-[1fr_300px]">
       <div className="space-y-4">
         <label className="block">
           <span className="text-sm font-semibold">Nom de ton assistant</span>
@@ -140,19 +139,20 @@ function Personalise({ onBack }: { onBack: () => void }) {
         {error && <p className="text-sm text-high">{error}</p>}
         <div className="flex items-center gap-3 pt-2">
           <button type="button" className={btn} onClick={onBack}>
-            ← Retour
+            <Icon name="arrowLeft" size={16} />
+            Retour
           </button>
-          <button className={`${primary} px-5 py-2.5 text-base`} disabled={busy}>
-            Commencer avec {shownName} →
+          <button className={primary} disabled={busy}>
+            Commencer avec {shownName}
           </button>
         </div>
       </div>
 
       {/* live preview */}
-      <div className="flex flex-col items-center justify-end rounded-xl bg-paper p-4">
-        <div className="relative mb-3 max-w-full rounded-2xl border border-edge bg-white px-4 py-2.5 text-sm font-semibold shadow-sm" dir="auto">
-          🍵 {shownGreeting}
-          <span aria-hidden className="absolute -bottom-[7px] left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 border-b border-r border-edge bg-white" />
+      <div className="flex flex-col items-center justify-end rounded-xl bg-sunken p-4">
+        <div className="relative mb-3 max-w-full rounded-xl border border-edge bg-surface px-4 py-2.5 text-sm font-medium" dir="auto">
+          {shownGreeting}
+          <span aria-hidden className="absolute -bottom-[7px] left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 border-b border-r border-edge bg-surface" />
         </div>
         <Avatar src={avatar.url} kind={avatar.kind} talkSrc={avatar.talkUrl} style={profile.avatar} state="idle" height={230} alt={shownName} />
       </div>

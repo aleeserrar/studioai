@@ -9,8 +9,8 @@ import { Logo } from '@/components/Logo'
 type Mode = 'signup' | 'signin' | 'link' | 'forgot' | 'code' | 'newPassword'
 
 const field =
-  'w-full rounded-xl border border-edge bg-white px-4 py-2.5 outline-none focus:border-mint focus:ring-2 focus:ring-mint/20'
-const primary = 'w-full rounded-xl bg-mint px-4 py-2.5 font-semibold text-white hover:bg-mint-dark disabled:opacity-50'
+  'w-full rounded-lg border border-edge bg-surface px-3.5 py-2.5 outline-none transition-[border-color,box-shadow] placeholder:text-muted focus:border-mint focus:ring-4 focus:ring-mint/15'
+const primary = 'h-10 w-full rounded-lg bg-mint px-4 font-semibold text-white transition-colors hover:bg-mint-dark disabled:opacity-50'
 
 /** Supabase errors in plain French. */
 function explain(err: unknown) {
@@ -138,25 +138,27 @@ function Login() {
   }
 
   return (
-    <main className="mx-auto grid min-h-dvh max-w-4xl items-center gap-10 px-6 py-10 sm:grid-cols-[1fr_auto]">
-      <div>
-        <h1 className="text-3xl">
-          <Logo big />
-        </h1>
-        <p className="mt-3 max-w-md text-muted">
-          Un assistant IA animé avec <b>ton propre avatar</b> : il répond, cherche sur le web, t’écoute et te parle, et donne un avis argumenté
-          sur tes logos, affiches et écrans.
+    <main className="grid min-h-dvh lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+      <div className="flex flex-col px-6 py-8 sm:px-10">
+        <Logo />
+        <div className="mx-auto my-auto w-full max-w-sm py-10">
+        <h1 className="text-2xl font-semibold tracking-[-0.02em]">{mode === 'signup' || mode === 'signin' ? 'Bienvenue sur StudioAI' : titles[mode]}</h1>
+        <p className="mt-2 text-muted">
+          Un assistant IA animé avec ton propre avatar : il répond, cherche sur le web, t’écoute et te parle, et donne un avis argumenté sur tes
+          logos, affiches et écrans.
         </p>
 
         {(mode === 'signup' || mode === 'signin') && (
-          <div className="mt-7 inline-flex rounded-xl border border-edge bg-white p-1 text-sm" role="tablist">
+          <div className="mt-7 grid grid-cols-2 gap-0.5 rounded-lg bg-sunken p-1 text-sm" role="tablist">
             {(['signup', 'signin'] as const).map((m) => (
               <button
                 key={m}
                 role="tab"
                 aria-selected={mode === m}
                 onClick={() => go(m)}
-                className={`rounded-lg px-4 py-1.5 font-semibold ${mode === m ? 'bg-ink text-paper' : 'text-muted hover:text-ink'}`}
+                className={`h-8 rounded-md px-4 font-medium transition-colors ${
+                  mode === m ? 'bg-surface text-ink shadow-[0_1px_2px_rgb(0_0_0/0.08)] ring-1 ring-edge' : 'text-muted hover:text-ink'
+                }`}
               >
                 {m === 'signup' ? 'Créer un compte' : 'Se connecter'}
               </button>
@@ -169,15 +171,17 @@ function Login() {
             e.preventDefault()
             void run(submit[mode])
           }}
-          className="mt-5 max-w-sm space-y-3"
+          className="mt-6 space-y-4"
         >
-          <h2 className="text-xl font-bold">{titles[mode]}</h2>
+          {(mode === 'signup' || mode === 'signin') && <h2 className="sr-only">{titles[mode]}</h2>}
 
           {mode === 'signup' && (
             <ol className="space-y-1 text-sm text-muted">
-              {['Crée ton compte avec ton e-mail', 'Importe la photo de ton avatar', 'Ajoute ta clé API, personnalise, et c’est parti'].map((x, i) => (
+              {['Crée ton compte avec ton e-mail', 'Ajoute ta clé API Claude', 'Choisis ton avatar, personnalise, et c’est parti'].map((x, i) => (
                 <li key={x} className="flex items-center gap-2">
-                  <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-ink text-[11px] font-bold text-paper">{i + 1}</span>
+                  <span className="tabular grid h-5 w-5 shrink-0 place-items-center rounded-full bg-sunken text-[11px] font-semibold text-ink ring-1 ring-edge">
+                    {i + 1}
+                  </span>
                   {x}
                 </li>
               ))}
@@ -237,9 +241,9 @@ function Login() {
             />
           )}
 
-          {notice && <p className="rounded-xl bg-mint/10 px-3 py-2 text-sm text-mint">{notice}</p>}
+          {notice && <p className="rounded-lg bg-accent-soft px-3 py-2 text-sm text-link">{notice}</p>}
           {error && (
-            <p role="alert" className="rounded-xl bg-high/10 px-3 py-2 text-sm text-high">
+            <p role="alert" className="rounded-lg bg-high/10 px-3 py-2 text-sm text-high">
               {error}
             </p>
           )}
@@ -284,14 +288,29 @@ function Login() {
             )}
             {(mode === 'link' || mode === 'forgot' || mode === 'code') && (
               <button type="button" onClick={() => go('signin')} className="block text-muted underline hover:text-ink">
-                ← Retour à la connexion
+                Retour à la connexion
               </button>
             )}
           </div>
         </form>
+        </div>
       </div>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/alee.png" alt="" className="mx-auto hidden h-[440px] w-auto sm:block" />
+
+      {/* the product: the ready-made characters, as the assistant shows them */}
+      <div className="relative hidden flex-col justify-end overflow-hidden border-l border-edge bg-sunken lg:flex">
+        <div className="px-12 pt-16">
+          <p className="max-w-md text-xl font-semibold leading-snug tracking-[-0.015em]">
+            Ton assistant a ta tête : dessiné par Claude, choisi parmi nos personnages, ta photo ou tes vidéos.
+          </p>
+          <p className="mt-2 max-w-md text-muted">Il cligne des yeux, écoute, réfléchit et parle avec toi.</p>
+        </div>
+        <div className="mt-auto flex items-end justify-center gap-[1%] px-8">
+          {['youssef', 'salma', 'karim', 'nora', 'bip', 'mimi'].map((id, i) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img key={id} src={`/avatars/${id}.svg`} alt="" className={`h-auto min-w-0 ${i % 2 ? 'w-[14.5%]' : 'w-[16.5%]'}`} />
+          ))}
+        </div>
+      </div>
     </main>
   )
 }

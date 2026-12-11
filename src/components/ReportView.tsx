@@ -1,5 +1,6 @@
 'use client'
 // One design review: image + exact measurements, score, criteria, strengths, fixes. Download as PDF or Markdown.
+import { Icon } from '@/components/Icon'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -36,7 +37,7 @@ const PRIO: Record<string, [string, string]> = {
   low: ['Basse', 'bg-low border-l-low'],
 }
 const wcagFr = (w: string) => (w === 'fails' ? 'insuffisant' : w === 'AA large text / graphics only' ? 'AA grand texte / graphisme' : w)
-const wcagCls = (w: string) => (w === 'AA' || w === 'AAA' ? 'text-mint' : w === 'fails' ? 'text-high' : 'text-med')
+const wcagCls = (w: string) => (w === 'AA' || w === 'AAA' ? 'text-ok' : w === 'fails' ? 'text-high' : 'text-med')
 const pct = (x?: number) => `${Math.round((x || 0) * 100)} %`
 const ROLE_FR: Record<string, string> = {
   headline: 'Titre',
@@ -50,14 +51,14 @@ const ROLE_FR: Record<string, string> = {
 }
 const EDGE_FR = { left: 'à gauche', centre: 'au centre', right: 'à droite' } as const
 const SIZE_FR = { ok: 'lisible', small: 'petit', 'too small': 'trop petit' } as const
-const sizeCls = (v: string) => (v === 'ok' ? 'text-mint' : v === 'small' ? 'text-med' : 'text-high')
+const sizeCls = (v: string) => (v === 'ok' ? 'text-ok' : v === 'small' ? 'text-med' : 'text-high')
 const isHex = (v: string) => /^#[0-9a-f]{3,8}$/i.test(v.trim())
 
 /** "from → to" chip; colours get a swatch. */
 function Change({ property, from, to }: { property: string; from: string; to: string }) {
-  const sw = (v: string) => (isHex(v) ? <i className="inline-block h-3 w-3 rounded-sm border border-black/15 align-[-1px]" style={{ background: v.trim() }} /> : null)
+  const sw = (v: string) => (isHex(v) ? <i className="inline-block h-3 w-3 rounded-sm border border-edge align-[-1px]" style={{ background: v.trim() }} /> : null)
   return (
-    <span className="inline-flex flex-wrap items-center gap-1 rounded-md border border-edge bg-white px-2 py-0.5 text-[12px]">
+    <span className="inline-flex flex-wrap items-center gap-1 rounded-md border border-edge bg-surface px-2 py-0.5 text-[12px]">
       <span className="text-muted">{property} :</span>
       {sw(from)}
       <s className="text-muted">{from}</s>→{sw(to)}
@@ -124,8 +125,9 @@ export function ReportView() {
   return (
     <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
       <div className="no-print mb-5 flex flex-wrap items-center gap-2">
-        <Link href="/reports" className="text-sm text-muted hover:text-ink">
-          ← Tous les avis
+        <Link href="/reports" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-muted hover:bg-sunken hover:text-ink">
+          <Icon name="arrowLeft" size={16} />
+          Rapports
         </Link>
         <div className="ml-auto flex gap-2">
           <button
@@ -135,15 +137,24 @@ export function ReportView() {
               window.print()
               document.title = old
             }}
-            className="rounded-lg bg-mint px-3 py-1.5 text-sm font-semibold text-white hover:bg-mint-dark"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-mint px-3.5 text-sm font-semibold text-white hover:bg-mint-dark"
           >
-            ⬇ PDF
+            <Icon name="download" size={16} />
+            PDF
           </button>
-          <button onClick={() => download(`Avis design - ${base}.md`, toMarkdown(r))} className="rounded-lg border border-edge bg-white px-3 py-1.5 text-sm hover:bg-paper">
-            ⬇ Markdown
+          <button
+            onClick={() => download(`Avis design - ${base}.md`, toMarkdown(r))}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-edge bg-surface px-3 text-sm font-medium hover:bg-sunken"
+          >
+            <Icon name="download" size={16} />
+            Markdown
           </button>
-          <button onClick={() => navigator.clipboard.writeText(toMarkdown(r))} className="rounded-lg border border-edge bg-white px-3 py-1.5 text-sm hover:bg-paper">
-            ⧉ Copier
+          <button
+            onClick={() => navigator.clipboard.writeText(toMarkdown(r))}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-edge bg-surface px-3 text-sm font-medium hover:bg-sunken"
+          >
+            <Icon name="copy" size={16} />
+            Copier
           </button>
           <button
             onClick={async () => {
@@ -151,10 +162,10 @@ export function ReportView() {
               await store.deleteReport(data.id)
               router.replace('/reports')
             }}
-            className="rounded-lg border border-edge px-3 py-1.5 text-sm text-muted hover:text-high"
+            className="grid h-9 w-9 place-items-center rounded-lg border border-edge bg-surface text-muted hover:border-high/40 hover:text-high"
             title="Supprimer"
           >
-            🗑
+            <Icon name="trash" size={16} label="Supprimer" />
           </button>
         </div>
       </div>
@@ -164,20 +175,20 @@ export function ReportView() {
       </h1>
 
       <div className="report-grid grid items-start gap-7 md:grid-cols-[minmax(240px,34%)_1fr]">
-        <aside className="md:sticky md:top-20">
+        <aside className="md:sticky md:top-6">
           {data.imageUrl && (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={data.imageUrl}
               alt=""
-              className="mb-4 max-h-[46vh] w-full rounded-xl border border-edge bg-[repeating-conic-gradient(#f1e9dc_0%_25%,#fff_0%_50%)] bg-[length:16px_16px] object-contain"
+              className="mb-4 max-h-[46vh] w-full rounded-xl border border-edge bg-[repeating-conic-gradient(var(--c-sunken)_0%_25%,var(--c-surface)_0%_50%)] bg-[length:16px_16px] object-contain"
             />
           )}
-          <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-widest text-muted">Mesures (exactes)</h2>
+          <h2 className="mb-2 text-[13px] font-semibold text-ink">Mesures (exactes)</h2>
           <div className="mb-3 flex flex-wrap gap-1.5">
             {m.palette.map((c) => (
               <div key={c.hex} className="flex flex-col items-center text-[10px] text-muted" title={`${c.hex} · ${pct(c.share)}`}>
-                <i className="mb-0.5 block h-8 w-8 rounded-lg border border-black/10" style={{ background: c.hex }} />
+                <i className="mb-0.5 block h-8 w-8 rounded-lg border border-edge" style={{ background: c.hex }} />
                 {c.hex}
               </div>
             ))}
@@ -210,7 +221,7 @@ export function ReportView() {
               </div>
             ))}
           </dl>
-          <h2 className="mb-1 text-[11px] font-semibold uppercase tracking-widest text-muted">Contraste avec le fond</h2>
+          <h2 className="mb-1 text-[13px] font-semibold text-ink">Contraste avec le fond</h2>
           <p className="mb-2 text-[11.5px] text-muted">Ratio WCAG de chaque couleur sur le fond. Texte courant : 4,5:1 minimum ; grand texte et pictos : 3:1.</p>
           <table className="w-full text-xs">
             <tbody>
@@ -219,7 +230,7 @@ export function ReportView() {
                 .map((c) => (
                   <tr key={c.color} className="avoid-break border-b border-edge">
                     <td className="py-1">
-                      <span className="rounded-md border border-black/10 px-1.5 font-semibold" style={{ background: m.background, color: c.color }}>
+                      <span className="rounded-md border border-edge px-1.5 font-semibold" style={{ background: m.background, color: c.color }}>
                         Aa
                       </span>
                     </td>
@@ -232,14 +243,14 @@ export function ReportView() {
           </table>
           {!!m.regions?.length && (
             <>
-              <h2 className="mb-1 mt-4 text-[11px] font-semibold uppercase tracking-widest text-muted">Contraste par zone</h2>
+              <h2 className="mb-1 mt-4 text-[13px] font-semibold text-ink">Contraste par zone</h2>
               <p className="mb-2 text-[11.5px] text-muted">Mesuré dans chaque zone (grille 4×4) : utile pour le texte posé sur une photo ou un dégradé. Zones les plus faibles d’abord.</p>
               <table className="w-full text-xs">
                 <tbody>
                   {m.regions.map((z) => (
                     <tr key={z.zone} className="avoid-break border-b border-edge">
                       <td className="py-1">
-                        <span className="rounded-md border border-black/10 px-1.5 font-semibold" style={{ background: z.background, color: z.ink }}>
+                        <span className="rounded-md border border-edge px-1.5 font-semibold" style={{ background: z.background, color: z.ink }}>
                           Aa
                         </span>
                       </td>
@@ -255,21 +266,21 @@ export function ReportView() {
         </aside>
 
         <article>
-          <div className="report-top avoid-break mb-2 flex items-center gap-5">
+          <div className="report-top avoid-break mb-6 flex items-start gap-5 rounded-xl border border-edge bg-surface p-5">
             <div
-              className={`grid h-24 w-24 shrink-0 place-items-center rounded-full text-3xl font-bold text-white ${
-                (r.score ?? 0) >= 7.5 ? 'bg-mint' : (r.score ?? 0) >= 5.5 ? 'bg-med' : 'bg-high'
+              className={`tabular flex h-20 w-20 shrink-0 flex-col items-center justify-center rounded-xl ${
+                (r.score ?? 0) >= 7.5 ? 'bg-ok/12 text-ok' : (r.score ?? 0) >= 5.5 ? 'bg-med/12 text-med' : 'bg-high/12 text-high'
               }`}
             >
-              <span>
-                {r.score ?? '–'}
-                <small className="block text-center text-xs font-medium opacity-85">/10</small>
-              </span>
+              <span className="text-3xl font-semibold leading-none tracking-[-0.02em]">{r.score ?? '–'}</span>
+              <span className="mt-1 text-xs font-medium opacity-80">sur 10</span>
             </div>
-            <div>
-              <div className="text-xs uppercase tracking-widest text-muted">{KIND_FR[r.kind] || r.kind}</div>
-              <p className="mt-1 text-[15.5px] font-medium" dir="auto">
+            <div className="min-w-0">
+              <h1 className="text-xl font-semibold leading-snug tracking-[-0.015em]" dir="auto">
                 {r.verdict}
+              </h1>
+              <p className="mt-1.5 text-sm text-muted">
+                {KIND_FR[r.kind] || r.kind} · {r.file} · {new Date(r.at).toLocaleDateString('fr-FR', { dateStyle: 'medium' })}
               </p>
             </div>
           </div>
@@ -305,12 +316,12 @@ export function ReportView() {
                 <ul className="mt-3 space-y-1 text-[13px]">
                   {r.textCheck.alignments.map((a, i) => (
                     <li key={`a${i}`}>
-                      <span className="text-mint">✓</span> Alignés {EDGE_FR[a.edge]} ({pct(a.at)}) : {a.texts.join(' · ')}
+                      <Icon name="check" size={15} className="inline align-[-3px] text-ok" /> Alignés {EDGE_FR[a.edge]} ({pct(a.at)}) : {a.texts.join(' · ')}
                     </li>
                   ))}
                   {r.textCheck.nearMisses.map((n, i) => (
                     <li key={`n${i}`}>
-                      <span className="text-med">⚠</span> Presque alignés {EDGE_FR[n.edge]} (écart {pct(n.gap)}) : « {n.a} » et « {n.b} » — à aligner exactement ?
+                      <span className="font-semibold text-med">!</span> Presque alignés {EDGE_FR[n.edge]} (écart {pct(n.gap)}) : « {n.a} » et « {n.b} » — à aligner exactement ?
                     </li>
                   ))}
                 </ul>
@@ -326,7 +337,7 @@ export function ReportView() {
                   {[1, 2, 3, 4, 5].map((i) => (
                     <i
                       key={i}
-                      className={`block h-3 w-3 rounded-full ${i <= c.score ? (c.score <= 2 ? 'bg-high' : c.score === 3 ? 'bg-med' : 'bg-mint') : 'bg-edge'}`}
+                      className={`block h-3 w-3 rounded-full ${i <= c.score ? (c.score <= 2 ? 'bg-high' : c.score === 3 ? 'bg-med' : 'bg-ok') : 'bg-edge'}`}
                     />
                   ))}
                 </div>
@@ -352,17 +363,17 @@ export function ReportView() {
           <Section title="À corriger, par priorité">
             {r.issues.length === 0 && <p className="text-muted">Rien d’important à corriger.</p>}
             {r.issues.map((i, k) => (
-              <div key={k} className={`avoid-break my-2 rounded-lg border border-l-4 border-edge bg-white p-3 ${PRIO[i.priority]?.[1].split(' ')[1]}`} dir="auto">
+              <div key={k} className="avoid-break my-2 rounded-xl border border-edge bg-surface p-4" dir="auto">
                 <div className="flex items-baseline gap-2 font-semibold">
-                  <span className={`shrink-0 rounded px-1.5 text-[10.5px] uppercase tracking-wide text-white ${PRIO[i.priority]?.[1].split(' ')[0]}`}>
+                  <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-white ${PRIO[i.priority]?.[1].split(' ')[0]}`}>
                     {PRIO[i.priority]?.[0]}
                   </span>
                   {i.problem}
                 </div>
-                <div className="mt-1 text-[12.5px] text-muted">📍 {i.where}</div>
+                <div className="mt-1 text-[12.5px] text-muted">{i.where}</div>
                 <div className="text-[12.5px] text-muted">Pourquoi : {i.why}</div>
-                <div className="mt-2 rounded-md bg-mint/10 px-2.5 py-1.5">
-                  <b className="text-mint">→ </b>
+                <div className="mt-3 rounded-lg bg-accent-soft px-3 py-2">
+                  <b className="text-link">→ </b>
                   {i.fix}
                   {!!i.fixValues?.length && (
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -398,7 +409,7 @@ export function ReportView() {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="border-t border-edge py-4">
-      <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-widest text-muted">{title}</h2>
+      <h2 className="mb-2 text-[13px] font-semibold text-ink">{title}</h2>
       {children}
     </section>
   )
