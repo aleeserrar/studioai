@@ -4,7 +4,10 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import { usePathname, useRouter } from 'next/navigation'
 import { apiKey, DEFAULT_PROFILE, getStore, type Profile, type Store, type User } from '@/lib/store'
 import { isVideoPath } from '@/lib/videoAvatar'
-import { setServerKey } from '@/lib/claude'
+import { CLAUDE_CODE, setServerKey } from '@/lib/claude'
+
+export type Engine = 'api' | 'claude-code'
+const ENGINE = 'studioai.engine'
 
 export type AvatarMedia = { url: string; kind: 'image' | 'video'; talkUrl: string | null }
 const DEFAULT_AVATAR: AvatarMedia = { url: '/alee.png', kind: 'image', talkUrl: null }
@@ -23,6 +26,13 @@ type Ctx = {
   setKey: (k: string) => Promise<void>
   /** the key is kept on the server (accounts), never in this browser */
   keyOnServer: boolean
+  /** Claude Code is installed and signed in on this Mac, and the app runs locally (see src/lib/claudeCode.ts) */
+  claudeCode: boolean
+  /** what answers: the user's API key, or Claude Code with their Claude subscription */
+  engine: Engine
+  setEngine: (e: Engine) => void
+  /** what to pass to the Claude calls: the key, or CLAUDE_CODE */
+  callKey: string
   saveProfile: (p: Partial<Profile>) => Promise<void>
   refreshAvatar: (path: string | null, talkPath?: string | null) => Promise<void>
 }
@@ -45,6 +55,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [profileLoaded, setProfileLoaded] = useState(false)
   const [avatar, setAvatar] = useState<AvatarMedia>(DEFAULT_AVATAR)
   const [key, setKeyState] = useState('')
+  const [claudeCode, setClaudeCode] = useState(false)
+  const [engine, setEngineState] = useState<Engine>('api')
   const router = useRouter()
   const path = usePathname()
 
@@ -96,6 +108,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   )
 
   useEffect(() => {
+    // only answers on this Mac, with the mode switched on (STUDIOAI_CLAUDE_CODE=1); Claude Code is then the default
+    fetch('/api/local/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { available?: boolean } | null) => {
+        if (!j?.available) return
+        setClaudeCode(true)
+        setEngineState(localStorage.getItem(ENGINE) === 'api' ? 'api' : 'claude-code')
+      })
+      .catch(() => {})
+  }, [])
+
+  useEffect(() => {
     setServerKey(store.serverKey)
     if (!store.serverKey) setKeyState(apiKey.get())
     store.getUser().then(load)
@@ -135,6 +159,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setKeyState(k)
     },
     keyOnServer: !!store.serverKey,
+    claudeCode,
+    engine: claudeCode ? engine : 'api',
+    setEngine: (e) => {
+      localStorage.setItem(ENGINE, e)
+      setEngineState(e)
+    },
+    callKey: claudeCode && engine === 'claude-code' ? CLAUDE_CODE : key,
     saveProfile: async (p) => setProfile(await store.saveProfile(p)),
     refreshAvatar: async (p, t) => setAvatar(await media(p, t)),
   }

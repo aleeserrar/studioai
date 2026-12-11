@@ -40,7 +40,12 @@ export const setServerKey = (s: Store['serverKey'] | undefined) => {
   server = s ?? null
 }
 
+/** Stands in for a key when calls go to Claude Code on this Mac (the user's Claude subscription), local use only. */
+export const CLAUDE_CODE = 'claude-code'
+
 export function client(key: string) {
+  if (key === CLAUDE_CODE)
+    return new Anthropic({ apiKey: CLAUDE_CODE, baseURL: `${location.origin}/api/local`, dangerouslyAllowBrowser: true, maxRetries: 0 })
   const mock = process.env.NEXT_PUBLIC_ALEE_MOCK === '1' && process.env.NODE_ENV === 'development'
   if (server && !mock) {
     const s = server

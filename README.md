@@ -28,6 +28,20 @@ Without Supabase variables the app runs in **local mode**: no account, and every
 
 To try the interface without an Anthropic key, start it with `NEXT_PUBLIC_ALEE_MOCK=1 npm run dev`. Fake responses then come from `/api/mock`, which is disabled in production. Use any key; `sk-ant-bad` simulates a rejected key.
 
+## Claude subscription on your own Mac (local only)
+
+With `STUDIOAI_CLAUDE_CODE=1` in `.env.local`, a StudioAI running on your Mac can answer through Claude Code
+(`claude -p`), signed in with your Claude account (Pro or Max), like the Alee Mac app: no API credit needed, within your
+subscription's limits. Settings → "Qui répond" switches between the subscription and the API key.
+
+- `src/lib/claudeCode.ts` runs Claude Code (standalone install, or the copy inside the Claude app) and
+  `src/app/api/local/v1/messages` turns its output into the Messages API stream the page already reads.
+- It only answers with the variable set, on a `localhost` address, to this app's own page (same origin): another site
+  open in the browser cannot use it.
+- Never set the variable on a hosted server: a Claude subscription is for its owner, not for other people's requests.
+  Online, each user brings their own API key.
+- If Claude Code is not signed in: run `claude` in Terminal, then `/login`.
+
 ## Supabase setup (once)
 
 1. Create a project at supabase.com.

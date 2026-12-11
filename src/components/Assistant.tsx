@@ -44,7 +44,7 @@ function Linkified({ text }: { text: string }) {
 const IMAGE_TYPES = /^image\/(png|jpe?g|webp|gif|svg\+xml|avif|bmp)$/
 
 export function Assistant() {
-  const { ready, user, profile, avatar, key, store } = useApp()
+  const { ready, user, profile, avatar, callKey: key, engine, store } = useApp()
   const t = strings(profile.language)
   const [lines, setLines] = useState<Line[]>([])
   const [live, setLive] = useState('')
@@ -162,7 +162,7 @@ export function Assistant() {
     return () => window.removeEventListener('paste', onPaste)
   }, [attach])
 
-  const errorText = (e: string) => (e === 'noKey' ? t.noKey : e === 'badKey' ? t.badKey : e === 'noCredit' ? t.noCredit : e === 'rateLimit' ? t.rateLimit : e === 'refused' ? t.refused : t.error)
+  const errorText = (e: string) => (e === 'noKey' ? t.noKey : e === 'badKey' ? (engine === 'claude-code' ? t.claudeCodeLogin : t.badKey) : e === 'noCredit' ? t.noCredit : e === 'rateLimit' ? t.rateLimit : e === 'refused' ? t.refused : t.error)
 
   async function ask(e?: React.FormEvent, spoken = false) {
     e?.preventDefault()

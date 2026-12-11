@@ -3,7 +3,7 @@
 // language and model, the API key (this browser only) and the account.
 import { useApp } from '@/components/AppProvider'
 import { ThemeSwitch } from '@/components/Header'
-import { AccountCard, AssistantCard, AvatarEditor, KeyCard } from '@/components/SettingsParts'
+import { AccountCard, AssistantCard, AvatarEditor, EngineCard, KeyCard } from '@/components/SettingsParts'
 
 export default function Settings() {
   const app = useApp()
@@ -17,6 +17,7 @@ export default function Settings() {
       </div>
       <AvatarEditor key={profile.avatarPath || 'default'} />
       <AssistantCard />
+      <EngineCard />
       <KeyCard />
       <section className="flex items-center justify-between gap-4 rounded-xl border border-edge bg-surface p-5 md:hidden">
         <h2 className="text-[15px] font-semibold">Thème</h2>

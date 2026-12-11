@@ -7,7 +7,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Avatar } from '@/components/Avatar'
 import { useApp } from '@/components/AppProvider'
-import { AvatarEditor, field, KeyCard, ModelPicker, primary, btn } from '@/components/SettingsParts'
+import { AvatarEditor, EngineCard, field, KeyCard, ModelPicker, primary, btn } from '@/components/SettingsParts'
 import { LANGS, t as strings, type Lang } from '@/lib/i18n'
 
 const STEPS = [
@@ -17,7 +17,7 @@ const STEPS = [
 ]
 
 export default function Welcome() {
-  const { ready, user, key } = useApp()
+  const { ready, user, callKey: key, engine } = useApp()
   const [step, setStep] = useState(0)
   if (!ready || !user) return <div className="p-10 text-center text-muted">…</div>
 
@@ -59,7 +59,12 @@ export default function Welcome() {
         })}
       </ol>
 
-      {step === 0 && <KeyCard onDone={() => setStep(1)} />}
+      {step === 0 && (
+        <div className="space-y-5">
+          <EngineCard onDone={() => setStep(1)} />
+          {engine === 'api' && <KeyCard onDone={() => setStep(1)} />}
+        </div>
+      )}
 
       {step === 1 && (
         <div className="space-y-3">
