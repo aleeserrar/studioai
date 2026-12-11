@@ -1,7 +1,7 @@
 // Avatar drawn by Claude (with the user's own key): an animated SVG character in the style of the ready-made ones.
 // The SVG is cleaned before use (allow-listed tags and attributes, no script, no external link) and shown with <img>.
 import Anthropic from '@anthropic-ai/sdk'
-import { client, FALLBACK, MODELS } from './claude'
+import { client, FALLBACK, MODELS, noCredit } from './claude'
 
 const W = 200
 const H = 420
@@ -54,7 +54,7 @@ export function cleanSvg(text: string): string | null {
   return new XMLSerializer().serializeToString(root)
 }
 
-export type DrawResult = { ok: true; svg: string } | { ok: false; error: 'noKey' | 'badKey' | 'rateLimit' | 'refused' | 'failed'; detail?: string }
+export type DrawResult = { ok: true; svg: string } | { ok: false; error: 'noKey' | 'badKey' | 'noCredit' | 'rateLimit' | 'refused' | 'failed'; detail?: string }
 
 /** Draws a new character, or adjusts `previous` following `description`. */
 export async function drawAvatar(opts: { key: string; description: string; previous?: string; signal?: AbortSignal }): Promise<DrawResult> {
@@ -84,6 +84,7 @@ export async function drawAvatar(opts: { key: string; description: string; previ
     return { ok: true, svg }
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return { ok: false, error: 'badKey' }
+    if (noCredit(e)) return { ok: false, error: 'noCredit' }
     if (e instanceof Anthropic.RateLimitError) return { ok: false, error: 'rateLimit' }
     return { ok: false, error: 'failed', detail: e instanceof Error ? e.message : String(e) }
   }

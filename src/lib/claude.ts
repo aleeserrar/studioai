@@ -86,9 +86,12 @@ export function systemPrompt(name: string, lang: Lang) {
 
 export type ChatEvent = { type: 'status'; status: 'thinking' | 'searching' | 'reading' } | { type: 'text'; text: string }
 
+/** Anthropic answers 400 "credit balance is too low" when the key's account has no credit left. */
+export const noCredit = (e: unknown) => e instanceof Anthropic.APIError && /credit balance/i.test(e.message)
+
 export type ChatResult =
   | { ok: true; text: string; sources: string[]; content: Block[] }
-  | { ok: false; error: 'noKey' | 'badKey' | 'rateLimit' | 'refused' | 'error'; detail?: string }
+  | { ok: false; error: 'noKey' | 'badKey' | 'noCredit' | 'rateLimit' | 'refused' | 'error'; detail?: string }
 
 /** One user turn. `history` holds earlier turns (full assistant content, so the cache stays valid). */
 export async function chat(opts: {
@@ -143,6 +146,7 @@ export async function chat(opts: {
     return { ok: true, text: text.trim(), sources: sourcesOf(content), content }
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return { ok: false, error: 'badKey' }
+    if (noCredit(e)) return { ok: false, error: 'noCredit' }
     if (e instanceof Anthropic.RateLimitError) return { ok: false, error: 'rateLimit' }
     if (e instanceof Anthropic.APIUserAbortError) return { ok: false, error: 'error', detail: 'aborted' }
     return { ok: false, error: 'error', detail: e instanceof Error ? e.message : String(e) }

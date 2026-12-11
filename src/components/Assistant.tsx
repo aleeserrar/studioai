@@ -162,7 +162,7 @@ export function Assistant() {
     return () => window.removeEventListener('paste', onPaste)
   }, [attach])
 
-  const errorText = (e: string) => (e === 'noKey' ? t.noKey : e === 'badKey' ? t.badKey : e === 'rateLimit' ? t.rateLimit : e === 'refused' ? t.refused : t.error)
+  const errorText = (e: string) => (e === 'noKey' ? t.noKey : e === 'badKey' ? t.badKey : e === 'noCredit' ? t.noCredit : e === 'rateLimit' ? t.rateLimit : e === 'refused' ? t.refused : t.error)
 
   async function ask(e?: React.FormEvent, spoken = false) {
     e?.preventDefault()
@@ -437,7 +437,7 @@ export function Assistant() {
             rows={2}
             maxLength={2000}
             placeholder={t.placeholder}
-            className="block max-h-48 min-h-[3.25rem] w-full resize-none bg-transparent px-4 pt-3 text-[15px] outline-none placeholder:text-muted"
+            className="block max-h-48 min-h-[3.25rem] w-full resize-none bg-transparent px-4 pt-3 text-[15px] outline-none placeholder:text-muted focus-visible:outline-none"
             onFocus={() => setHover(true)}
             onBlur={() => setHover(false)}
             onInput={(e) => {

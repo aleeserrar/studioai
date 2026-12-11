@@ -1,7 +1,7 @@
 // Design review: same method as the desktop app. Measure first, fixed rubric with anchors, every point backed by
 // something visible or measured, structured JSON output, score computed here (mean of criteria × 2).
 import Anthropic from '@anthropic-ai/sdk'
-import { client, FALLBACK, MODELS } from './claude'
+import { client, FALLBACK, MODELS, noCredit } from './claude'
 import { checkText, forClaude, loadImage, measure, scaled, toBase64, type Facts, type TextBlock, type TextCheck } from './analyze'
 import type { Lang } from './i18n'
 
@@ -160,7 +160,7 @@ export function overall(criteria: { score: number }[]) {
 
 export type CritiqueResult =
   | { ok: true; report: CritiqueReport; image: Blob }
-  | { ok: false; error: 'noKey' | 'badKey' | 'rateLimit' | 'noImage' | 'failed'; detail?: string }
+  | { ok: false; error: 'noKey' | 'badKey' | 'noCredit' | 'rateLimit' | 'noImage' | 'failed'; detail?: string }
 
 export async function critique(opts: {
   key: string
@@ -236,6 +236,7 @@ export async function critique(opts: {
     return { ok: true, report, image: sent.blob }
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return { ok: false, error: 'badKey' }
+    if (noCredit(e)) return { ok: false, error: 'noCredit' }
     if (e instanceof Anthropic.RateLimitError) return { ok: false, error: 'rateLimit' }
     console.error('[critique]', e)
     return { ok: false, error: 'failed', detail: e instanceof Error ? e.message : String(e) }
